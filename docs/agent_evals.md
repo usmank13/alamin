@@ -7,15 +7,30 @@ from is summarized under "Roadmap" below.
 
 ## Running
 
-```
-cd alamin
-export PYTHONPATH=src
-PY=~/construction-sim/.venv/bin/python
+Use Python 3.12 on Linux. The task catalog and courier scaffold ship with the
+wheel. A source checkout supplies the native launchers and mission assets.
 
-$PY -m agent_evals tasks                                   # list tasks
-$PY -m agent_evals run OUT --suite smoke --arms node,stock --seeds dev --trials 3
-$PY -m agent_evals run OUT --suite haul-t1 --arms oracle,null   # task checks, no model
-$PY -m agent_evals report OUT                              # report.json, report.md
+```bash
+uv sync --locked --inexact --extra evals
+source .venv/bin/activate
+agent-evals tasks
+agent-evals run outputs/courier --suite scaffold --arms oracle,null --seeds 0
+agent-evals report outputs/courier --include-scaffold
+```
+
+The courier task checks the scorer and socket protocol without a model. Its
+reference should pass and a false success claim should fail. The scaffold is
+excluded by default when regenerating reports. `python -m agent_evals` accepts
+the same arguments.
+
+For robot runs, select a matching station, source checkout and host build.
+The node arms load `src/ai_agent/harness.py` from Rhizome. Check that the file
+exists in the selected revision. The tool never builds the native host for you.
+The following example uses model services and requires the haul simulator.
+
+```bash
+agent-evals run outputs/haul-dev --suite haul-t1 --arms node,stock --seeds dev --trials 3
+agent-evals report outputs/haul-dev
 ```
 
 `run` resumes: an episode with a `result.json` is skipped. An episode that fails
@@ -37,6 +52,17 @@ that served the main agent (`models_served`) and `model_as_requested`.
 Environment: `AGENT_EVALS_STATION` (default `~/construction-sim`) holds the
 simulators, native host build and Python environments. `RHIZOME_ROOT` selects
 the Rhizome checkout under test (default `worktrees/rhizome-evals`, else `rhizome`).
+
+### Reading the report
+
+Reports use held-out episodes for the main tables whenever present. Development
+and ad hoc runs appear separately. Without held-out episodes the main table is
+labeled diagnostic and uses development seeds first, then ad hoc seeds.
+Practice episodes always have their own table. Check `primary_split`, `splits`
+and the counts excluded for infrastructure and provider failures. Keep one
+model, configuration and code revision per result directory. Resuming uses
+the task, arm, seed, variant and trial in the path, so switching models in place
+can reuse old results.
 
 ## Arms
 

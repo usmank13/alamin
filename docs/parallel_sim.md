@@ -1,6 +1,10 @@
 # MuJoCo and Isaac Sim backends
 
-Alamin accepts the versioned Inicio simulation bundle produced by the Blender exporter. A single import can build MuJoCo and Isaac assets with a shared spawn, calibrated sensors, semantic IDs, terrain, plant meshes, wheel geometry and inertias. USD export requires the optional `usd` extra alongside the usual pipeline dependencies. The reference Isaac runtime is Isaac Sim 5.1 on Linux.
+Alamin accepts the versioned Inicio simulation bundle produced by the Blender exporter. A single import can build MuJoCo and Isaac assets with a shared spawn, camera parameters, semantic IDs, terrain, plant meshes, wheel geometry and inertias. USD export requires the optional `usd` extra alongside the usual pipeline dependencies. The reference Isaac runtime is Isaac Sim 5.1 on Linux.
+
+For a self-contained check without Inicio or Rhizome, use the
+[rotor example](../README.md#run-a-physics-check). See the
+[runtime contracts](contracts.md) for portable controllers and frame timing.
 
 ## Export and capture
 

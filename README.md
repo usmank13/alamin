@@ -1,239 +1,111 @@
-# Scene pipeline
+# Alamin
 
-Generate validated MuJoCo workspaces, inspect the same geometry in Cycles, and
-record robot mapping or drawer-interaction datasets. A declarative SceneProgram
-specifies inventory and relations; Python tools resolve assets, place and validate
-them, compile scenes, and collect synchronized observations and ground truth.
+Alamin helps robotics developers build a simulation from evidence, connect a
+controller and check the outcome against an independent reference. MuJoCo
+and Isaac Sim run the physics. Rhizome is the most complete robot integration.
 
-Start with [running and reproducing the pipeline](docs/running.md). The
-[harness-agnostic agent skill](skills/scene-pipeline/SKILL.md) works with any agent
-that can read files and execute commands. Supplying `--program` requires neither
-Codex nor an API-backed agent. Prompt-only generation has optional model adapters.
+A **modeling agent** works alongside the developer. It selects tools, records
+assumptions, builds the scene and checks the result. A **robot agent** may
+then drive in that scene. You can use the same tools directly from a shell.
 
-## Connect your robot controller
+## Run a physics check
 
-From the repo root, install the base harness and fetch the two stock robots.
-This example drives the Robot Soccer Kit base using its measured position.
-
-```bash
-bash scripts/setup.sh
-PYTHONPATH=examples .venv/bin/sim examples/lab.xml --robots examples/robots.json \
-  --adapter soccer_adapter:Drive --backend egl --seconds 3 --output outputs/soccer-drive
-```
-
-Open `outputs/soccer-drive/rgb.png` for the final frame and `ground_truth.json`
-for named body poses. Omit `--adapter` and choose another output directory for
-a passive comparison. Use `--viewer --backend glfw` to watch the controller run live.
-
-A robot manifest supplies the MJCF, instance name, and initial pose. Install
-your controller as a Python module or put its directory on `PYTHONPATH`.
-Pass `--adapter module:factory` to construct it with `(model, data)` after
-composition. Bind namespaced joints, sensors and actuators once. On each
-`before_step()`, read feedback and write actuator commands. Alamin advances
-the physics clock. Use `close()` to release your stack's resources on exit.
-The runnable controller is in [soccer_adapter.py](examples/soccer_adapter.py).
-
-## Agricultural simulation and Rhizome
-
-[Parallel MuJoCo and Isaac Sim backends](docs/parallel_sim.md) covers Inicio field export, embodiment-defined cameras and native Rhizome motor and camera connections.
-
-For the Element RAPTOR_30 robot, Inicio-generated crop rows and terrain, and
-four-camera MuJoCo driving captures, see [agricultural simulation](docs/agriculture.md).
-For native waypoint control, neural RGB/depth perception, plant tracking and provisional weeding/arm commands,
-see [running Rhizome software](docs/rhizome.md).
-[Vision-based driving](docs/navigation.md) connects Rhizome's `nav-model-drive`
-node and the learned nav-row model to front/rear cameras and wheel control,
-independently of the weeding perception mode.
-[Agentic navigation](docs/agent_navigation.md) runs Rhizome's on-rover AI agent
-and native wheel controls on a MuJoCo plot, with measured waypoint arrival and stopping.
-The [Gen 3 robot importer](docs/gen3.md) adds four articulated weeding arms,
-passive rocker suspension, Inicio payload-layout options and MuJoCo arm feedback
-for the native Rhizome planner. [Payload layout files](docs/gen3.md#custom-payload-counts-and-lateral-positions)
-configure the installed arm count and lateral spacing.
-[Two connected soybean plots](docs/two_fields.md) provide an approximately 20 m gap,
-a dirt road with a 90-degree turn, trees, bushes and a parked tractor for
-navigation into a perpendicular field.
-[Staggered soybean blocks](outputs/staggered_soybean/index.html) form one stepped field:
-two adjoining blocks of six 10 m rows, offset lengthwise by 3 m, with continuous
-0.762 m row spacing. Rebuild with
-`MUJOCO_GL=egl .venv/bin/python scripts/build_staggered_fields.py --output outputs/staggered_soybean`.
-For branch-native camera-to-strike simulation on one soybean row, see the
-[native crop build and row-pass walkthrough](docs/native_crop_build.md).
-The [weeding acceptance benchmark](docs/weeding.md) adds paired oracle/neural
-scenarios, native targeting diagnostics and independent weed/crop contact scoring.
-[The soybean field experiment](docs/soybean30.md) compares oracle and neural
-perception in Inicio's dense 30-inch soybean rows with scattered weeds.
-[Early-stage soybeans and interactive playback](docs/soybean30.md#early-stage-field-and-interactive-playback)
-provide a smaller canopy and a MuJoCo viewer with pause, seek and free camera controls:
-`pipeline replay outputs/soybean30_early_neural --viewer --paused`.
-
-The [corrected oracle rollout](docs/soybean30.md#corrected-oracle-rollout) uses
-matching Rhizome binaries and separate crop-row geometry. Watch it with
-`pipeline replay outputs/soybean30_early_oracle_rows --viewer --paused`.
-[Multi-arm control](docs/weeding.md#four-arm-native-planning) runs all four native
-planners with separate camera pipelines and per-arm acceptance timelines.
-
-For the cloud-edge world-model orchestration prototype (remote planner plus on-robot
-corrector in virtual time), see [Cosmos-Edge](docs/cosmos-edge.md).
-
-## Quick start
-
-Requires Linux, Git, uv and system rendering libraries (`libosmesa6` on Ubuntu).
-Python 3.12 and Python dependencies are selected from `uv.lock`. From the repo root:
+From the checkout on Linux with [uv](https://docs.astral.sh/uv/), run a
+torque reversal on a disk with known inertia. This uses Python 3.12 and needs
+no graphics context, downloaded robot, model key or Rhizome checkout.
 
 ```bash
-bash scripts/setup_pipeline.sh --minimal
+uv sync --locked --inexact --extra evals
 source .venv/bin/activate
-pipeline generate --program examples/cafe_program.py \
-  --prompt 'A compact cafe kitchen with a prep table, three cabinets, two drawer units, a storage shelf, and eight containers.' \
-  --seed 1 --output outputs/first_scene
-pipeline inspect outputs/first_scene --no-open
+sim-runtime examples/rotor/mujoco.json --compare examples/rotor/reference.json
 ```
 
-Open the printed `index.html` to inspect previews and checks. This is a supplied
-program fixture, not a cold natural-language evaluation. Generation and capture
-need new output directories; reports and galleries can be refreshed in place.
+Look for `"passed": true`. The test checks five position samples over 400
+physics steps. It fails if any error exceeds 0.00025 rad. Change the mass
+in a copy of [the fixture](examples/rotor/) to see the check fail.
+The reference is analytic. The same [trace format](docs/contracts.md#joint-response)
+accepts measured data for a specific joint.
 
-Add stock robots and Blender, then capture and render that scene:
+With an existing Isaac Sim installation, apply the same check to the USD model.
 
 ```bash
-bash scripts/setup_pipeline.sh --blender
-pipeline run outputs/first_scene --flow mapping --seconds 60 \
-  --output outputs/first_mapping
-pipeline render outputs/first_scene --view overview
-pipeline inspect outputs/first_mapping --no-open
+PYTHONPATH="$PWD/src" "$HOME/isaacsim/python.sh" -m sim_harness.runtime \
+  examples/rotor/isaac.json --compare examples/rotor/reference.json \
+  --report outputs/rotor-isaac.json
 ```
 
-Video encoding requires ffmpeg. MuJoCo physics and the current Cycles bridge use
-CPU. MuJoCo camera capture can use NVIDIA EGL with `MUJOCO_GL=egl`; software
-rendering defaults to OSMesa. See the run guide for setup, GPU checks, optional fal
-textures/clutter, variants, data loading and reproducibility limits.
+## Connect a controller
 
-## Where to look
+The [speed controller](examples/rotor/controller.py) reads shaft velocity
+and applies torque. It uses the same Python interface on both engines.
+For camera capture, install ffmpeg and select EGL on a supported GPU or
+OSMesa with `libosmesa6`. Use fresh output paths.
 
-For a local demo UI, run `.venv/bin/python -m scene_pipeline.web` and open
-**http://127.0.0.1:8765**. Generate scenes, launch mapping/drawer/navigation flows,
-and inspect recorded maps, replays, checks and job logs. See [the dashboard guide](docs/ui.md).
+```bash
+MUJOCO_GL=egl PYTHONPATH=examples/rotor sim-runtime examples/rotor/mujoco.json \
+  --adapter controller:SpeedControl --seconds 0.4 --archive outputs/rotor \
+  --report outputs/rotor.json
+python examples/rotor/check_capture.py outputs/rotor
+```
 
-| Need | Entry point |
+The [runtime contract](docs/contracts.md) covers camera frames, clocks,
+units, control ownership and shutdown. For native motors and camera transport
+see [the Rhizome bridge](docs/parallel_sim.md#rhizome-hardware-bridge).
+
+## Build and check a scene
+
+```bash
+uv sync --locked --inexact --extra pipeline
+export MUJOCO_GL=egl  # or osmesa
+pipeline doctor --smoke
+pipeline generate --program examples/cafe_program.py --seed 1 --output outputs/cafe \
+  --prompt 'A compact cafe kitchen with a prep table, three cabinets, two drawer units, a storage shelf, and eight containers.'
+pipeline validate outputs/cafe
+pipeline inspect outputs/cafe --no-open
+```
+
+Open the printed gallery. Inspect `dimension_sources.json`, `ir.json` and
+`validation.json` alongside the images. This supplied program produces a
+MuJoCo scene. [Inicio field imports](docs/parallel_sim.md) can produce both
+MJZ and USD. Backend coverage depends on the workflow.
+
+## Check the evaluator
+
+```bash
+agent-evals tasks
+agent-evals run outputs/courier --suite scaffold --arms oracle,null --seeds 0
+```
+
+The scripted reference should pass. The do-nothing agent claims it finished
+and should fail. This exercises the evaluator without a model or physics engine.
+See [evaluation](docs/agent_evals.md) for native tasks and seed handling.
+
+## Developer guides
+
+| Goal | Start here |
 | --- | --- |
-| Setup, end-to-end commands and reproduction | [docs/running.md](docs/running.md) |
-| Instructions for a command-capable agent | [skills/scene-pipeline/SKILL.md](skills/scene-pipeline/SKILL.md) |
-| Evidence and outstanding brief requirements | [docs/brief-status.md](docs/brief-status.md) |
-| Architecture and limitations | [docs/writeup.md](docs/writeup.md) |
-| Bonuses: semantic navigation, action chunks and Stretch | [docs/bonuses.md](docs/bonuses.md) |
-| Scene examples | [examples/](examples/) |
-| Core pipeline and independent MuJoCo loader | [src/scene_pipeline/](src/scene_pipeline/), [src/sim_harness/](src/sim_harness/) |
+| Choose a modeling workflow and check its evidence | [Modeling guide](docs/modeling.md) · [Scene agent instructions](skills/scene-pipeline/SKILL.md) |
+| Understand package boundaries or add an adapter | [Architecture and contracts](docs/contracts.md) |
+| Generate indoor scenes and record datasets | [Reproduction guide](docs/running.md) · [Local dashboard](docs/ui.md) |
+| Compose MJCF robots and run a low-level controller | [MuJoCo harness](docs/mujoco_harness.md) |
+| Import a field and select a vehicle | [Agriculture](docs/agriculture.md) · [Gen 3](docs/gen3.md) · [Parallel export](docs/parallel_sim.md) |
+| Run native control or navigation | [Host contract](docs/rhizome_host_contract.md) · [Controls](docs/native_controls.md) · [Navigation](docs/agent_navigation.md) |
+| Examine task evidence | [Weeding](docs/weeding.md) · [Localization](docs/localization.md) · [Agent evals](docs/agent_evals.md) |
+| Understand the consolidation and remaining risks | [Engineering review](docs/review.md) |
 
-The local `deliverables/` snapshot, when present, contains grouped scenes, datasets,
-galleries and a checklist. It and the downloaded `vendor/`, generated `outputs/`
-and private historical `docs/agent/` notes are excluded from Git. Reproduction does
-not require the private notes. The tracked cost table is a historical measurement;
-use `pipeline costs` on the artifacts being reviewed for a current table.
+The [original scene brief](docs/brief-status.md), [legacy navigation runner](docs/legacy_navigation.md)
+and [Cosmos Edge prototype](docs/cosmos-edge.md) provide historical context.
+The installed distribution retains its original name, `sim-harness`.
 
-## Independent simulation harness
+## Development checks
 
-The `sim` CLI loads MJCF or portable MJZ archives independently of scene generation:
-
-```bash
-.venv/bin/sim examples/lab.xml --robots examples/robots.json --viewer --backend glfw
-.venv/bin/sim examples/lab.xml --robots examples/robots.json \
-  --backend osmesa --seconds 10 --output outputs/smoke
-.venv/bin/sim outputs/first_scene/scene.mjz --viewer --backend glfw
-```
-
-Stock robot models come from `setup_pipeline.sh` without `--minimal` (or the smaller
-`setup.sh` for harness-only dependencies). The headless diagnostic writes one RGB,
-depth and segmentation frame, `ground_truth.json`, `state.npz` and `report.json`.
-Those noiseless final-frame diagnostics differ from the multi-rate HDF5 datasets
-created by `pipeline run`. See [the capture formats](docs/running.md#capture-formats).
-
-## Integration contract
-
-- MJCF uses metres and Z-up. It owns gravity, timestep, solver settings, lights,
-  cameras, and world geometry. Assets/includes resolve relative to the XML.
-- Optional robot manifest: a JSON array, illustrated by `examples/robots.json`.
-  `model` points to a robot-only MJCF, relative to the manifest (absolute paths
-  also work). `name` is a unique instance name. `pos` is a translation in metres;
-  `quat` is a unit quaternion in **wxyz** order. Both default to identity.
-- Placement transforms the robot's existing root pose; it is not a replacement
-  for that pose. The mobile robot's source root is already 0.03 m above its origin.
-- MuJoCo `MjSpec.attach` composes meshes, joints, tendons, actuators, defaults and
-  contact exclusions. All robot names gain an instance prefix, e.g.
-  `arm/joint1` and `base/wheel1_speed`. Multiple instances are supported.
-- Optional `keyframe` initializes a fixed robot's scalar joints and controls.
-  Floating/ball-joint keyframe initialization is explicitly unsupported; omit it
-  for these robots. Without it, MuJoCo defaults are used. Source robot keyframes
-  are not copied into the final scene. Scene keyframes are not automatically selected.
-- Parent scene settings win on global option conflicts; MuJoCo reports conflicts.
-  The sample uses `implicitfast`, a 2 ms timestep, and `noslip_iterations=1` to
-  accommodate the mobile model. Pick suitable settings for each generated world.
-- File-backed meshes, textures, and heightfields are embedded for portability.
-  Six-file cubemap textures are currently rejected; use a single texture file.
-- Placement clearance is the caller's responsibility. This harness does not
-  repair collisions or supply task policies. The default camera frames the sample;
-  reposition it interactively for larger worlds.
-
-Python entry point for future controllers and capture code:
-
-```python
-import mujoco
-from sim_harness.scene import load_scene
-
-model, data = load_scene("examples/lab.xml", "examples/robots.json")
-data.actuator("arm/actuator1").ctrl[:] = 0.2
-mujoco.mj_step(model, data)
-```
-
-Set `MUJOCO_GL` before importing MuJoCo in Python when rendering. The CLI's
-`--backend` does this for you. `scene.py` has no generation dependency; `cli.py`
-  is only a runner, and the `examples/` files can be replaced independently.
-
-
-For portable MuJoCo inspection/replay now:
+Use a Linux environment with Unix sockets and a working headless renderer.
+The following subset uses the bundled rotor and courier fixtures. The full
+`pytest` suite also exercises downloaded robots and installed workstation
+assets where available. See the [checkout tools](scripts/README.md) for setup.
 
 ```bash
-.venv/bin/sim examples/lab.xml --robots examples/robots.json --backend osmesa --export-mujoco outputs/composed.mjz
-.venv/bin/sim outputs/composed.mjz --viewer --backend glfw
+uv sync --locked --inexact --extra dev --extra pipeline --extra usd --extra rhizome
+MUJOCO_GL=egl .venv/bin/python -m pytest -q tests/test_runtime_contract.py \
+  tests/test_agent_evals.py tests/test_vehicle_profiles.py tests/test_rig_archive.py
 ```
-
-The `.mjz` archive contains composed MJCF, embedded assets, and a `harness_initial`
-keyframe with initial state and controls. Exports refuse to overwrite an existing
-file. The CLI restores that keyframe when loading harness bundles. No vendor paths
-are needed for replay. Integration tests cover scene-only loading, robot
-placement/control, multiple instances/rotation, invalid names, and export/reload.
-
-Exporters can call `compose_scene(scene, robots)` from `sim_harness.scene` to obtain
-`(spec, model, data)`. Keeping the specification available avoids forcing later
-exporters to reconstruct articulation from rendered images or flattened meshes.
-
-## Models and references
-
-Try the Stretch 2 mobile manipulator (differential drive, lift, telescoping arm,
-wrist, and gripper):
-
-```bash
-bash scripts/setup.sh
-.venv/bin/sim examples/stretch_lab.xml --robots examples/stretch.json --viewer --backend glfw
-.venv/bin/sim examples/stretch_lab.xml --robots examples/stretch.json --backend osmesa --seconds 10 --output outputs/stretch
-```
-
-`stretch_lab.xml` reuses the original world but selects Stretch's stock elliptic
-contact cone and two no-slip iterations. The integration test drives forward,
-raises the lift, extends the coupled telescoping joints, and turns, checking
-response, uprightness and absence of physics warnings. The stock `forward` and
-`turn` actuators apply motor effort, **not velocity targets**. This verifies model
-compatibility, not navigation or manipulation task success. Export/reload tests
-also cover Stretch's textures, tendons, and equality constraints.
-
-- Panda: `franka_emika_panda/panda.xml`, including its stock gripper and home pose.
-- Mobile manipulator: `hello_robot_stretch/stretch.xml` (Stretch 2, Clear BSD license).
-- Mobile base: `robot_soccer_kit/robot_soccer_kit.xml`, a small three-wheel
-  omnidirectional robot. Its upstream README explicitly states that no accurate
-  system identification was performed. Treat it as a harness fixture, not a
-  calibrated full-size service robot.
-- Assets stay in their upstream directories with model-specific licenses and
-  READMEs; inspect those before redistributing.
-- [MuJoCo Python/model composition documentation](https://mujoco.readthedocs.io/en/stable/python.html)
-- Exact upstream commit is recorded in `scripts/fetch_robots.py`; Python versions
-  and dependency hashes are recorded in `uv.lock`.

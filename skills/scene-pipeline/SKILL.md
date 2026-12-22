@@ -16,6 +16,14 @@ Read `docs/running.md` for setup, flow/capture commands, optional resources and
 reproduction. `docs/brief-status.md` distinguishes evidence from remaining limits.
 Neither private `docs/agent/` notes nor a particular harness is required.
 
+## Choose a workflow
+
+For measured geometry, a field bundle, an existing robot or recorded motion,
+start with `docs/modeling.md`. Use `docs/contracts.md` for the runtime adapter,
+clock and reference trace. Keep measured inputs distinct from estimates and
+report what the validation actually checked. The scene generation path below
+covers declarative workspaces.
+
 ## Build from intent
 
 The agent chooses inventory, requirements, asset candidates and relationships;

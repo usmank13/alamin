@@ -8,7 +8,7 @@ From the Alamin checkout with its scene and MuJoCo dependencies:
       --output /tmp/A2-payload-pilot --seconds 43
 
 The controller drives one lane with four physical joint pairs. Each payload worker runs
-its own native planner. Like run_agent_nav --weed, visibility comes from the payload
+its own native planner. Like run_legacy_agent_nav --weed, visibility comes from the payload
 camera segmentation, coordinates of visible plants from the simulation, and success
 from a tool centre within 40 mm horizontally and below root height + 40 mm.
 """
