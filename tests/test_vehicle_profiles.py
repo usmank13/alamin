@@ -5,6 +5,7 @@ from sim_harness.vehicles import resolve, catalog
 
 
 def test_vehicle_profiles_share_calibration():
+    pytest.importorskip("pxr.Usd")
     from pxr import Usd, UsdGeom
 
     truck = resolve("haul_tipper", "mujoco")

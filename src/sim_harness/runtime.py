@@ -10,6 +10,27 @@ from .camera_backends import IsaacCameraAdapter, MujocoCameraAdapter
 from .manifest import RuntimeManifest
 
 
+class CaptureClock:
+    """Express frames in elapsed simulation seconds without hiding engine drift."""
+
+    def __init__(self):
+        self.origin = None
+        self.max_drift = None
+
+    def align(self, frames, elapsed):
+        if not frames:
+            return
+        stamp = next(iter(frames.values())).time_s
+        if not math.isfinite(stamp) or any(frame.time_s != stamp for frame in frames.values()):
+            raise ValueError("Expected finite, synchronized camera timestamps")
+        if self.origin is None:
+            self.origin = stamp
+        relative = stamp - self.origin
+        self.max_drift = max(self.max_drift or 0.0, abs(relative - elapsed))
+        for frame in frames.values():
+            frame.time_s = relative
+
+
 class Timing:
     """Where the run loop's wall time goes, by section, written as one JSON line per
     `every_s` simulated seconds (cumulative seconds per section, and the window's
@@ -55,13 +76,14 @@ class FramePusher:
     def __init__(self):
         import queue
         import threading
+        from scene_pipeline.rhizome_camera import combo_frame
+        self.encode = combo_frame
         self.queue = queue.Queue(maxsize=12)
         self.error = None
         self.thread = threading.Thread(target=self.work, daemon=True)
         self.thread.start()
 
     def work(self):
-        from scene_pipeline.rhizome_camera import combo_frame
         while True:
             item = self.queue.get()
             if item is None:
@@ -71,7 +93,7 @@ class FramePusher:
                 if self.error is None:
                     if prepare is not None:
                         rgb, depth_m = prepare(rgb, depth_m)
-                    writer.push(combo_frame(rgb, depth_m, capture_ns))
+                    writer.push(self.encode(rgb, depth_m, capture_ns))
             except Exception as error:  # surfaced on the loop's next put
                 self.error = error
 
@@ -82,8 +104,16 @@ class FramePusher:
         self.queue.put((writer, rgb, depth_m, capture_ns, prepare))
 
     def close(self):
-        self.queue.put(None)
+        import queue
+        try:
+            self.queue.put(None, timeout=10)
+        except queue.Full as error:
+            raise TimeoutError("Timed out stopping the camera publisher") from error
         self.thread.join(10)
+        if self.thread.is_alive():
+            raise TimeoutError("Timed out draining camera frames")
+        if self.error is not None:
+            raise self.error
 
 
 def shift_bodies(stage, paths, offset):
@@ -190,42 +220,26 @@ def run(args, scene=None):
     adapter = getattr(args, "adapter", None)
     if adapter and args.bridge:
         raise ValueError("Choose one controller, --adapter or --bridge")
-    bridge = json.loads(args.bridge.read_text()) if args.bridge else {}
-    if bridge.get("motors"):
-        from scene_pipeline.external_motors import MotorBinding
-        from scene_pipeline.rhizome_hardware import RhizomeMotorAdapter
-    setpoints = bridge.get('setpoint_profile')
-    if setpoints and (config['engine'] != 'isaac' or bridge.get('motors')):
-        raise ValueError('Isaac setpoints require exclusive control of the articulation')
-    bindings = {}
-    for item in bridge.get('motors', []):
-        group = bindings.setdefault(item['device'], {})
-        key = (item['interface'], item['motor_id'])
-        if key in group:
-            raise ValueError(f'Duplicate motor binding {key} on device {item["device"]}')
-        group[key] = MotorBinding(**item['binding'])
+    bridge = {}
+    if args.bridge:
+        from scene_pipeline.rhizome_runtime import bindings_for, connect
+        bridge = json.loads(args.bridge.read_text())
+        bindings = bindings_for(bridge, config["engine"])
+    motors = bool(adapter or bridge.get("motors") or bridge.get("setpoint_profile"))
     with ExitStack() as resources:
-        runtime, joints, dt = resources.enter_context(open_runtime(scene, motors=bool(adapter or bindings or setpoints),
+        runtime, joints, dt = resources.enter_context(open_runtime(scene, motors=motors,
                                                                 joint_limits=bridge.get('joint_limits_rad'), imu=bridge.get('imu'), duration_s=args.seconds))
         if config['engine'] == 'isaac' and (config.get('render') or {}).get('settings'):
             # Again now the stage is open: opening one resets some render settings.
             import carb
             for key, value in config['render']['settings'].items():
                 carb.settings.get_settings().set(key, value)
-        imu = None
-        if 'imu' in bridge:
-            if config['engine'] != 'isaac':
-                raise ValueError('The IMU datagram bridge requires Isaac')
-            from scene_pipeline.isaac_imu import IsaacImu
-            sensor = bridge['imu']
-            imu = IsaacImu(runtime.imu_sensor, args.socket_dir / sensor['endpoint'])
-            resources.callback(imu.close)
-        if config["engine"] == "isaac" and args.bridge:
-            from isaacsim.core.version import get_version
-            info = dict(version=list(get_version()), physics_backend=config.get("physics_backend", "physx"), timestep_s=dt)
-            (args.bridge.parent / "physics-runtime.json").write_text(json.dumps(info, indent=2))
+        if args.fps > 1/dt:
+            raise ValueError('Capture rate exceeds physics rate')
         rig = runtime.rig
-        ports = None
+        native = connect(resources, args, config, bridge, bindings, runtime, joints, dt) if args.bridge else None
+        before_step = native.before_step if native else None
+        streaming = native and native.streaming
         on_frames = None
         if adapter:
             from .adapters import ControllerFactory, load_factory
@@ -235,182 +249,57 @@ def run(args, scene=None):
                 raise ValueError("Adapter configuration must be a JSON object")
             ports = factory(joints, rig, options)
             resources.callback(ports.close)
+            before_step = ports.before_step
             on_frames = getattr(ports, "on_frames", None)
-        if bindings:
-            args.socket_dir.mkdir(parents=True,exist_ok=True)
-            if config['engine'] == 'isaac' and bridge.get('motor_io_python'):
-                from scene_pipeline.isaac_motor_io import IsaacMotorIO
-                ports = IsaacMotorIO(joints, bridge['motors'], args.socket_dir.resolve(),
-                                     bridge['motor_io_python'])
-            else:
-                ports = RhizomeMotorAdapter.from_joints(joints, bindings, args.socket_dir.resolve())
-            resources.callback(ports.close)
-        if setpoints:
-            from scene_pipeline.isaac_setpoints import IsaacSetpoints
-            args.socket_dir.mkdir(parents=True,exist_ok=True)
-            profile = json.loads((args.bridge.parent / setpoints).read_text())
-            ports = IsaacSetpoints(joints, profile, args.socket_dir, physics=config.get('physics'))
-            resources.callback(ports.close)
-        judge = None
-        if bridge.get('cut_evaluation_bundle'):
-            if not setpoints:
-                raise ValueError('Cut evaluation requires the Isaac arm profile')
-            import omni.usd
-            from scene_pipeline.isaac_cut_evaluator import CutEvaluator
-            bundle = json.loads((args.bridge.parent / bridge['cut_evaluation_bundle']).read_text())
-            judge = CutEvaluator(bundle, profile['arms'], joints.articulation,
-                                 omni.usd.get_context().get_stage())
-            events_path = args.socket_dir.parent / 'blade-contacts.json'
-            events_path.write_text('[]\n')
-        forest = None
-        if bridge.get('forest'):
-            # The forest task's ground truth and tool head (scene_pipeline.isaac_forest_judge).
-            import omni.usd
-            from scene_pipeline.isaac_forest_judge import ForestJudge
-            forest = ForestJudge(Path(bridge['forest']['field']), config['forest'], joints, ports,
-                                 omni.usd.get_context().get_stage(), args.socket_dir.parent, dt,
-                                 feedback=args.socket_dir / 'tool-feedback.sock')
-            resources.callback(forest.close)
-        oracle = None
-        if 'oracle_depth_m' in bridge:
-            if judge is None:
-                raise ValueError('Ground-truth observations need the scored field bundle')
-            from scene_pipeline.isaac_oracle import PlantObservations
-            oracle = PlantObservations(args.socket_dir.parent/'ground-truth',bundle,profile['arms'],
-                                       rig,bridge['oracle_depth_m'])
-        writers = {}
-        streams = bridge.get('cameras', {})
-        by_name = {spec.name:spec for spec in rig.cameras}
-        if streams:
-            from scene_pipeline.rhizome_camera import ShmCamera, combo_frame
-        # `camera_resample`: a stream is published on another pinhole model than its camera
-        # renders (one set of intrinsics for cameras with different lenses); pixels the
-        # camera does not see are black with no depth.
-        resample = {}
-        for name, models in (bridge.get('camera_resample') or {}).items():
-            from scene_pipeline.forest_machine import resample_maps
-            resample[name] = resample_maps(models['source'], models['target'])
-
-        def resampled(name):
-            if name not in resample:
-                return None
-            rows, cols, outside = resample[name]
-
-            def prepare(rgb, depth_m):
-                rgb, depth_m = rgb[rows, cols], depth_m[rows, cols]
-                rgb[outside] = 0
-                depth_m[outside] = 0
-                return rgb, depth_m
-
-            return prepare
-
-        # `snapshots`: every camera's frame as rendered, written when asked for (a file
-        # `request` in the directory), for whoever shows the cameras to an agent.
-        snapshots = args.socket_dir.parent / 'snapshot' if bridge.get('snapshots') else None
-        if snapshots:
-            snapshots.mkdir(exist_ok=True)
-        for name, endpoint in streams.items():
-            spec = by_name[name]
-            if not {'rgb','depth'}.issubset(spec.modalities):
-                raise ValueError(f'Rhizome RGB-D stream requires rgb and depth for {name}')
-            writer = ShmCamera(str(args.socket_dir.resolve()/endpoint), spec.width, spec.height, fps=args.fps)
-            writers[name] = writer
-            resources.callback(writer.close)
         archive = None
         if args.archive:
             from scene_pipeline.sensor_archive import RigArchive
             classes = {int(i):v for i,v in config.get('palette',{}).items()}
             archive = resources.enter_context(RigArchive(args.archive, rig, args.fps, classes=classes or None,
                                                          profile=config.get('profile','custom'), source=config['stage']))
-        prepare_stream = {name: resampled(name) for name in writers}
-        if args.fps > 1/dt:
-            raise ValueError('Capture rate exceeds physics rate')
         timing = Timing(args.socket_dir.parent / 'timing.jsonl' if args.bridge else None)
         resources.callback(timing.close)
         if hasattr(runtime, 'timing'):
             runtime.timing = timing
-        # Loop options a manifest may set (all off by default):
-        #   capture_async_push  hand frames to the SHM publishers on a worker thread
-        #   imu_hz              IMU samples per simulated second (default: one per physics step)
-        #   fabric_on_capture   update the renderer's poses before a render, not after every step
-        pusher = None
-        if writers and config.get('capture_async_push'):
-            pusher = FramePusher()
-            resources.callback(pusher.close)
-        imu_stride = max(1, round(1 / (dt * float(config['imu_hz'])))) if config.get('imu_hz') else 1
-        if config.get('fabric_on_capture') and hasattr(runtime.world, 'fabric_each_step'):
+        if config.get('fabric_on_capture') and hasattr(getattr(runtime, 'world', None), 'fabric_each_step'):
             runtime.world.fabric_each_step = False
         start = time.monotonic()
         catch_up_s = float(config.get('realtime_catch_up_s', math.inf))
-        import os
-        dump_every = round(float(os.environ.get('ALAMIN_CAMERA_DUMP_S') or 0) * args.fps)
-        dump_dir = args.socket_dir.parent / 'camera-dump'
-        if dump_every:
-            dump_dir.mkdir(exist_ok=True)
+        capture = bool(archive or on_frames or (native and native.publish))
+        clock = CaptureClock()
         next_capture = 0
         ticks = math.ceil(args.seconds/dt)
         for tick in range(ticks+1):
             timing.lap('loop')
-            if (archive or writers or on_frames or snapshots) and tick == round(next_capture/(dt*args.fps)):
+            if capture and tick == round(next_capture/(dt*args.fps)):
                 # Live native nodes timestamp transforms and detections on the host clock.
                 # Share one acquisition time across synchronized hardware streams.
-                capture_ns = time.time_ns() if writers else None
+                capture_ns = time.time_ns() if streaming else None
                 # One rendered subframe per live acquisition. Extra convergence
                 # samples are useful for archives, but hold the hardware loop.
-                if writers and not archive and config["engine"] == "isaac" and hasattr(runtime.world, "manager"):
+                if streaming and not archive and config["engine"] == "isaac" and hasattr(runtime.world, "manager"):
                     frames = runtime.capture(rt_subframes=1)
                 else:
                     frames = runtime.capture()
-                if oracle:
-                    oracle.capture(capture_ns, joints.articulation.get_world_pose(), judge.events)
+                clock.align(frames, tick * dt)
                 if archive:
                     archive.write_frames(frames)
                 if on_frames:
                     on_frames(frames)
                 timing.lap('camera_frames')
-                for name, writer in writers.items():
-                    f, prepare = frames[name], prepare_stream[name]
-                    if pusher:
-                        pusher.put(writer, f.rgb, f.depth_m, capture_ns, prepare)
-                    else:
-                        rgb, depth_m = prepare(f.rgb, f.depth_m) if prepare else (f.rgb, f.depth_m)
-                        writer.push(combo_frame(rgb, depth_m, capture_ns))
-                if snapshots and (snapshots / 'request').exists():
-                    import numpy as np
-                    arrays = {}
-                    for name, f in frames.items():
-                        arrays[name + '_rgb'] = f.rgb
-                        arrays[name + '_depth_m'] = f.depth_m.astype(np.float32)
-                    np.savez(snapshots / 'frames.tmp.npz', simulation_s=tick * dt, wall_ns=capture_ns or 0, **arrays)
-                    (snapshots / 'frames.tmp.npz').replace(snapshots / 'frames.npz')
-                    (snapshots / 'request').unlink(missing_ok=True)
-                if dump_every and next_capture % dump_every == 0:
-                    # What the stack was sent, kept for looking at (render settings checks).
-                    import numpy as np
-                    for name in writers:
-                        f = frames[name]
-                        np.savez_compressed(dump_dir / f'{name}-{tick*dt:08.2f}.npz', rgb=f.rgb,
-                                            depth_m=f.depth_m.astype(np.float32))
+                if native and native.publish:
+                    native.publish(frames, capture_ns, tick, next_capture)
                 next_capture += 1
                 timing.lap('camera_shm_push')
             if tick == ticks:
                 break
-            if ports is not None:
-                ports.before_step()
+            if before_step is not None:
+                before_step()
             timing.lap('setpoints')
             runtime.step()
             timing.lap('physics_step')
-            if judge and tick % 4 == 0:
-                before = len(judge.events)
-                judge.step((tick+1)*dt)
-                if len(judge.events) != before:
-                    events_path.write_text(json.dumps(list(judge.events.values()),indent=2)+'\n')
-            if forest:
-                forest.step((tick+1)*dt)
-            timing.lap('cut_judge')
-            if imu and (tick + 1) % imu_stride == 0:
-                imu.publish()
-            timing.lap('imu')
+            if native:
+                native.after_step(tick, timing)
             if args.realtime:
                 # Never faster than real time: a stall longer than the allowance (a slow
                 # render, start-up) is dropped, not made up by running the physics fast.
@@ -422,7 +311,8 @@ def run(args, scene=None):
                 timing.lap('idle')
             timing.report((tick+1)*dt, next_capture)
         return dict(engine=config['engine'], steps=ticks, simulated_seconds=ticks*dt,
-                    captures=next_capture, cameras=list(by_name))
+                    camera_time_origin_s=clock.origin, max_camera_drift_s=clock.max_drift,
+                    captures=next_capture, cameras=[c.name for c in rig.cameras])
 
 
 def main():
@@ -430,7 +320,8 @@ def main():
     parser.add_argument('manifest',type=Path)
     parser.add_argument('--seconds', type=float, help='Run duration in seconds (default 1)')
     parser.add_argument('--fps',type=int,default=15)
-    parser.add_argument('--archive',type=Path)
+    parser.add_argument('--archive', type=Path)
+    parser.add_argument('--report', type=Path, help='Write the JSON result to a new file, separate from engine logs')
     control = parser.add_mutually_exclusive_group()
     control.add_argument('--compare', type=Path, metavar='TRACE', help='Replay a joint trace and check its position error')
     control.add_argument('--adapter', metavar='MODULE:FACTORY', help='Bind a controller to JointIO and the camera rig')
@@ -439,6 +330,8 @@ def main():
     parser.add_argument('--socket-dir',type=Path,default=Path('/tmp'))
     parser.add_argument('--realtime',action='store_true')
     args = parser.parse_args()
+    if args.report and args.report.exists():
+        parser.error(f'Report already exists: {args.report}')
     if args.compare and (args.archive or args.realtime or args.seconds is not None):
         parser.error('--compare runs offline for the trace duration without capture')
     if args.seconds is None:
@@ -473,15 +366,21 @@ def main():
             result = compare_file(scene, args.compare)
         else:
             result = run(args, scene)
-        print(json.dumps(result, allow_nan=False), flush=True)
+        payload = json.dumps(result, allow_nan=False)
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            with args.report.open("x") as stream:
+                stream.write(payload + "\n")
+        print(payload, flush=True)
         if result.get("passed") is False:
             raise SystemExit(1)
-    except (Exception, SystemExit):
+    except (Exception, SystemExit) as error:
         if app:
             # Fast shutdown can exit from app.close before Python propagates the failure.
             import omni.kit.app
             import traceback
-            traceback.print_exc()
+            if not isinstance(error, SystemExit):
+                traceback.print_exc()
             omni.kit.app.get_app().post_quit(1)
         raise
     finally:

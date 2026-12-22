@@ -1,5 +1,6 @@
 """The portable part of a simulator launch. No engine, Kit or robot imports."""
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -13,13 +14,15 @@ class RuntimeManifest:
     config: dict
     stage: Path
     rig: CameraRig
+    sha256: str
 
     @classmethod
     def load(cls, path):
         if isinstance(path, cls):
             return path
         path = Path(path)
-        cfg = json.loads(path.read_text())
+        raw = path.read_bytes()
+        cfg = json.loads(raw)
         if not isinstance(cfg, dict) or type(cfg.get("schema_version")) is not int or cfg["schema_version"] != 1:
             raise ValueError(f"{path}: expected simulation manifest schema_version 1")
         engine = cfg.get("engine")
@@ -45,7 +48,7 @@ class RuntimeManifest:
             rig = CameraRig.from_dict(cfg["rig"])
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"{path}: invalid camera rig ({error})") from error
-        return cls(path, cfg, stage, rig)
+        return cls(path, cfg, stage, rig, hashlib.sha256(raw).hexdigest())
 
     def check_step(self, dt):
         if not math.isfinite(dt) or dt <= 0:

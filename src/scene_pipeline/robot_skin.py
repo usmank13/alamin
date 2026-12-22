@@ -129,4 +129,3 @@ def reskin(spec, rhizome_root, prefix=''):
         spec.body(prefix + body).add_geom(name=f'{prefix}skin_tube_{n}', type=mujoco.mjtGeom.mjGEOM_CAPSULE, size=[tube['radius'], 0, 0],
                                           fromto=[*((a - p) @ R), *((b - p) @ R)], material=f'{prefix}robot_frame', **look)
     return spec
-
