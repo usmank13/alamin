@@ -68,7 +68,7 @@ def farm(tmp_path, monkeypatch):
     (tmp_path / "farm/isaac.json").write_text(json.dumps({"stage": "base.usdc", "rig": {}}))
 
 
-def test_the_mission_gives_rough_odom_positions_and_no_route(tmp_path, monkeypatch):
+def test_the_mission_gives_rough_odom_positions_and_no_route(tmp_path, monkeypatch, harness_presets):
     farm(tmp_path, monkeypatch)
     from agent_evals.arms import native_rover
 
@@ -253,7 +253,7 @@ def test_the_wheel_loop_is_the_robots_pi_at_the_wheel():
     assert list(loop.feed_forward(0.5)) == [-7.0, 7.0] and list(loop.feed_forward(0.01)) == [-1.0, 1.0]
 
 
-def test_the_simulator_profile_reaches_every_arm_alike(tmp_path, monkeypatch):
+def test_the_simulator_profile_reaches_every_arm_alike(tmp_path, monkeypatch, harness_presets):
     from agent_evals.arms import native_rover
 
     task = spec.load("transit-fields-t2")
@@ -327,7 +327,7 @@ def test_the_wheel_loop_takes_drive_controls_feed_forward_and_gains():
     assert loop.step([1.0, 1.0], [0.0, 0.0], 0.0, 0.0).tolist() == [8.0, 8.0]
 
 
-def test_drive_control_is_a_task_switch_and_the_operator_no_longer_reengages(tmp_path, monkeypatch):
+def test_drive_control_is_a_task_switch_and_the_operator_no_longer_reengages(tmp_path, monkeypatch, harness_presets):
     from agent_evals import spec as specs
 
     params = specs.load("transit-fields-t2").sim["params"]
@@ -348,13 +348,8 @@ def test_drive_control_is_a_task_switch_and_the_operator_no_longer_reengages(tmp
     assert off["ALAMIN_DRIVE_CONTROL"] == "0"
 
 
-def test_the_calibration_overlay_levels_the_imu_at_rest_and_turns_the_nav_cameras(tmp_path, monkeypatch):
-    """The shared stack's assembly tilt reaches the launcher, and the overlay made from it
-    is what calibrate_cameras writes for that tilt: the IMU's gravity reading at rest on
-    level ground comes out along the robot's +z, and the nav cameras turn with the IMU."""
-    import os
+def test_assembly_tilt_reaches_launcher(tmp_path, monkeypatch, harness_presets):
     from agent_evals.arms import native_rover
-    from scene_pipeline.rhizome_hardware import description, qconj, qrotate, rest_tilt_overlay, tilt_quat
 
     params = spec.load("transit-fields-t2").sim["params"]
     tilt = params["assembly_tilt_deg"]
@@ -370,8 +365,16 @@ def test_the_calibration_overlay_levels_the_imu_at_rest_and_turns_the_nav_camera
                                    {"mission": "m", "native": {**native, "assembly_tilt_deg": {}}}, "full", tmp_path / "py.sh")
     assert off["ALAMIN_ASSEMBLY_TILT_DEG"] == ""
 
-    monkeypatch.syspath_prepend(os.path.join(os.environ["RHIZOME_ROOT"], "src"))  # robot_description
-    config = dict(root=os.environ["RHIZOME_ROOT"], chassis_configuration="gen-3.0", payload_configuration="raptor_4x_30in_gen3")
+
+def test_the_calibration_overlay_levels_the_imu_at_rest_and_turns_the_nav_cameras(monkeypatch):
+    from scene_pipeline.rhizome_hardware import description, qconj, qrotate, rest_tilt_overlay, tilt_quat
+
+    root = spec.rhizome_root()
+    if not (root / "src/robot_description/resolve.py").is_file():
+        pytest.skip("Set RHIZOME_ROOT to a checkout with robot_description")
+    monkeypatch.syspath_prepend(str(root / "src"))
+    tilt = spec.load("transit-fields-t2").sim["params"]["assembly_tilt_deg"]
+    config = dict(root=str(root), chassis_configuration="gen-3.0", payload_configuration="raptor_4x_30in_gen3")
     cad = json.loads(description(config).message()["description"])["chassis"]
     overlay = rest_tilt_overlay(cad, tilt["roll"], tilt["pitch"], "gen-3.0", "raptor_4x_30in_gen3")
     resolved = description({**config, "overlay": overlay})

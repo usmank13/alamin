@@ -29,8 +29,12 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-TASKS = REPO / "evals" / "tasks"
-SUITES = REPO / "evals" / "suites.yaml"
+# Editable installs use the checkout. Wheels carry the task definitions alongside the package.
+DATA = Path(__file__).with_name("data")
+if not DATA.is_dir():
+    DATA = REPO / "evals"
+TASKS = DATA / "tasks"
+SUITES = DATA / "suites.yaml"
 HARNESS_TOOLS = ["remember", "memory_read", "memory_write", "run_skill"]
 # dev: choosing harness changes. heldout: the only seeds reported as results.
 # practice: where an agent's memory is written between runs; never a headline number.
@@ -42,7 +46,7 @@ def station() -> Path:
     return Path(os.environ.get("AGENT_EVALS_STATION", Path.home() / "construction-sim"))
 
 
-ARMS = REPO / "evals" / "arms.yaml"
+ARMS = DATA / "arms.yaml"
 
 
 def keys() -> dict:
@@ -75,11 +79,14 @@ def harness(value) -> dict:
     Rhizome checkout the episode will run."""
     import importlib.util
 
-    module = importlib.util.spec_from_file_location("rhizome_harness", rhizome_root() / "src/ai_agent/harness.py")
+    path = rhizome_root() / "src/ai_agent/harness.py"
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing {path}. Set RHIZOME_ROOT to a checkout with ai_agent harness support.")
+    module = importlib.util.spec_from_file_location("rhizome_harness", path)
     loaded = importlib.util.module_from_spec(module)
     module.loader.exec_module(loaded)
-    return {**loaded.resolve(value), "name": loaded.name(loaded.resolve(value)),
-            "tools": sorted(loaded.tools(loaded.resolve(value)))}
+    resolved = loaded.resolve(value)
+    return {**resolved, "name": loaded.name(resolved), "tools": sorted(loaded.tools(resolved))}
 
 
 # Task parameters the arm sets rather than the task. A task opts in by listing them
@@ -157,7 +164,7 @@ def load(task_id: str) -> TaskSpec:
         raise ValueError(f"{path}: a seed appears in more than one split")
     params = (data.get("sim") or {}).get("params") or {}
     if params.get("stack"):  # shared stack settings (evals/<stack>), under the task's own params
-        data["sim"]["params"] = {**yaml.safe_load((REPO / "evals" / params["stack"]).read_text()), **params}
+        data["sim"]["params"] = {**yaml.safe_load((DATA / params["stack"]).read_text()), **params}
     return TaskSpec(path=path.parent, **data)
 
 

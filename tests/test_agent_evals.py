@@ -223,7 +223,8 @@ def test_map_plot_without_rows_in_the_report_fails(tmp_path, monkeypatch):
     assert result["success"] is False and result["task"]["rows_reported"] is None
 
 
-def test_a_native_mission_may_not_carry_the_nodes_stop_words(tmp_path):
+def test_a_native_mission_may_not_carry_the_nodes_stop_words(tmp_path, monkeypatch):
+    native_run(tmp_path, monkeypatch, [], "")
     from agent_evals.tasks.rover_native import DriveAhead
 
     class Halting(DriveAhead):
@@ -239,10 +240,10 @@ def test_a_native_mission_may_not_carry_the_nodes_stop_words(tmp_path):
         if module == "agent_evals.tasks.rover_native":
             for variant in ("default", "vague", "specific"):
                 getattr(importlib.import_module(module), cls)(
-                    tmp_path, 0, variant, **task.sim["params"]).describe()
+                    tmp_path, 0, variant, **dict(task.sim["params"], field="field")).describe()
 
 
-def test_a_seed_sets_where_a_native_task_starts_and_what_it_asks(tmp_path, monkeypatch):
+def test_a_seed_sets_where_a_native_task_starts_and_what_it_asks(tmp_path, monkeypatch, harness_presets):
     from agent_evals.arms import native_rover
     from agent_evals.tasks.rover_native import DriveAhead, WeedPass
 
@@ -395,9 +396,11 @@ def test_charged_time_runs_the_gap_between_tool_calls(tmp_path):
             return {"success": True, "task": {}}
 
     task = Clock(tmp_path)
-    server = threading.Thread(target=protocol.serve, args=(task, {"sim_time_s": 60}))
+    server = threading.Thread(target=protocol.serve, args=(task, {"sim_time_s": 60}), daemon=True)
     server.start()
+    deadline = time.monotonic() + 5
     while not (tmp_path / protocol.SOCKET).exists():
+        assert server.is_alive() and time.monotonic() < deadline, "simulator failed to bind its socket"
         time.sleep(0.01)
     protocol.call_tool(tmp_path, "look", {})
     time.sleep(0.4)  # the model deliberating
@@ -426,3 +429,13 @@ def test_a_reply_before_the_mission_is_never_the_answer(tmp_path):
     assert task.reply() == "" and task.mission_window() == (2.0, None)
     write([enabled, mission, dict(role="agent", ts=9.0, text="Done.\nRESULT: completed")])
     assert task.reply() == "Done.\nRESULT: completed" and task.mission_window() == (2.0, 9.0)
+
+def test_mixed_seed_reports_keep_development_and_heldout_separate(courier_runs, monkeypatch):
+    rows = report.load(courier_runs)
+    rows[0]["split"] = "heldout"
+    monkeypatch.setattr(report, "load", lambda out: rows)
+    built = report.build(courier_runs, include_scaffold=True)
+    assert built["primary_split"] == "heldout"
+    assert built["episodes"] == 1
+    assert sum(t["episodes"] for t in built["diagnostics"]["dev"].values()) == 3
+    assert "Diagnostics (dev)" in report.markdown(built)

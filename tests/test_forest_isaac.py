@@ -765,10 +765,13 @@ def test_services_are_served_and_logged_but_not_offered(tmp_path):
             return {"success": True}
 
     task = Task(tmp_path, 0)
-    thread = threading.Thread(target=protocol.serve, args=(task,))
+    import time
+    thread = threading.Thread(target=protocol.serve, args=(task,), daemon=True)
     thread.start()
+    deadline = time.monotonic() + 5
     while not (tmp_path / protocol.SOCKET).exists():
-        pass
+        assert thread.is_alive() and time.monotonic() < deadline, "simulator failed to bind its socket"
+        time.sleep(0.01)
     assert [d["name"] for d in protocol.request(tmp_path, "describe")["tools"]] == ["look", "mission_report"]
     assert json.loads(protocol.call_tool(tmp_path, "turn", {"bearing_deg": 90})[0]["text"])["called"] == "turn"
     assert "unknown tool" in protocol.call_tool(tmp_path, "other", {})[0]["text"]

@@ -1185,6 +1185,10 @@ agent-nav = [
 ]
 dev = [
     { name = "pytest" },
+    { name = "pyyaml" },
+]
+evals = [
+    { name = "pyyaml" },
 ]
 pipeline = [
     { name = "fast-simplification" },
@@ -1236,6 +1240,8 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.1.1" },
     { name = "python-telegram-bot", marker = "extra == 'agent-nav'", specifier = "==22.8" },
     { name = "pyyaml", marker = "extra == 'agent-nav'", specifier = ">=6,<7" },
+    { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6,<7" },
+    { name = "pyyaml", marker = "extra == 'evals'", specifier = ">=6,<7" },
     { name = "pyyaml", marker = "extra == 'rhizome'", specifier = ">=6,<7" },
     { name = "pyzmq", marker = "extra == 'agent-nav'", specifier = ">=26,<28" },
     { name = "scipy", marker = "extra == 'agent-nav'", specifier = "==1.18.1" },
@@ -1247,7 +1253,7 @@ requires-dist = [
     { name = "trimesh", marker = "extra == 'prototypes'", specifier = "==5.1.0" },
     { name = "usd-core", marker = "extra == 'usd'", specifier = ">=25.5,<27" },
 ]
-provides-extras = ["usd", "dev", "rhizome", "agent", "agent-nav", "retrieval", "prototypes", "pipeline"]
+provides-extras = ["usd", "dev", "evals", "rhizome", "agent", "agent-nav", "retrieval", "prototypes", "pipeline"]
 
 [[package]]
 name = "six"

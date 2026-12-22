@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from PIL import Image
 def test_headless_capture_ids_and_timestamps(tmp_path):
     scene = Path(__file__).resolve().parents[1] / "examples/lab.xml"
     subprocess.run([sys.executable, "-m", "sim_harness.cli", str(scene),
-                    "--seconds", "0.02", "--backend", "osmesa", "--output", str(tmp_path)],
+                    "--seconds", "0.02", "--backend", os.environ.get("MUJOCO_GL", "osmesa"), "--output", str(tmp_path)],
                    check=True, capture_output=True, text=True)
     report = json.loads((tmp_path / "report.json").read_text())
     truth = json.loads((tmp_path / "ground_truth.json").read_text())

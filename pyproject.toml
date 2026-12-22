@@ -5,13 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "sim-harness"
 version = "0.1.0"
-description = "Independent MuJoCo scene loading and robot composition harness"
+description = "Alamin robotics scene modeling, simulation and evaluation"
 requires-python = ">=3.12,<3.13"
 dependencies = ["mujoco==3.13.0", "numpy==2.5.3", "pillow==12.3.0"]
 
 [project.optional-dependencies]
 usd = ["usd-core>=25.5,<27"]
-dev = ["pytest==9.1.1"]
+dev = ["pytest==9.1.1", "PyYAML>=6,<7"]
+evals = ["PyYAML>=6,<7"]
 rhizome = ["PyYAML>=6,<7", "dataclasses-json>=0.6,<1"]
 agent = ["pydantic-ai-slim[openrouter]==2.44.0"]
 # Runtime dependencies for the optional Rhizome agent adapter (docs/agent_navigation.md).
@@ -41,13 +42,20 @@ pipeline = [
 
 [project.scripts]
 sim = "sim_harness.cli:main"
+agent-evals = "agent_evals.__main__:main"
 sim-runtime = "sim_harness.runtime:main"
 pipeline = "scene_pipeline.cli:main"
 pipeline-ui = "scene_pipeline.web:main"
 cosmos-edge = "cosmos_edge.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/sim_harness", "src/scene_pipeline", "src/cosmos_edge"]
+packages = ["src/sim_harness", "src/scene_pipeline", "src/cosmos_edge", "src/agent_evals"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"evals/tasks" = "agent_evals/data/tasks"
+"evals/arms.yaml" = "agent_evals/data/arms.yaml"
+"evals/rover_stack.yaml" = "agent_evals/data/rover_stack.yaml"
+"evals/suites.yaml" = "agent_evals/data/suites.yaml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

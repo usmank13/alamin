@@ -152,7 +152,11 @@ def build(out: Path, include_scaffold: bool = False) -> dict:
         return {f"{task}/{arm}": {"task": task, "arm": arm, "family": rs[0]["family"], "tier": rs[0]["tier"],
                                   **cell(rs, out)} for (task, arm), rs in sorted(by.items())}
 
-    rows = [r for r in everything if r.get("split") != "practice"]  # the headline never includes practice
+    # Never average tuning and held-out episodes, even when resuming in one directory.
+    primary = next((s for s in ("heldout", "dev", "adhoc") if counts.get(s)), None)
+    rows = [r for r in everything if r.get("split", "adhoc") == primary]
+    diagnostics = {s: table([r for r in everything if r.get("split", "adhoc") == s])
+                   for s in sorted(counts) if s not in (primary, "practice")}
     tasks = table(rows)
     practice = table([r for r in everything if r.get("split") == "practice"])
     arms = sorted({r["arm"] for r in rows})
@@ -229,14 +233,15 @@ def build(out: Path, include_scaffold: bool = False) -> dict:
     return {"episodes": len(rows), "splits": dict(sorted(counts.items())), "tasks": tasks, "groups": groups,
             "visits": visits,
             "paired_node_vs_stock": paired, "against_stock": against, "difficulty_bands": bands,
-            "practice": practice}
+            "practice": practice, "primary_split": primary, "diagnostics": diagnostics}
 
 
 def markdown(report: dict) -> str:
     splits = report.get("splits", {})
-    held = ", ".join(f"{name} {n}" for name, n in splits.items() if name != "practice") or "none"
+    primary = report.get("primary_split")
+    scope = "Held-out results" if primary == "heldout" else f"Diagnostic only ({primary or 'no scored split'})"
     lines = ["# Agent eval report", "",
-             f"{report['episodes']} episodes in the tables below, by seed split: {held}."
+             f"{scope}. The main tables cover {report['episodes']} episodes."
              + (f" A further {splits['practice']} practice episodes are listed separately and are in no "
                 "headline figure." if splits.get("practice") else ""),
              "", "## Per task and arm", ""]
@@ -288,6 +293,8 @@ def markdown(report: dict) -> str:
     lines += ["", "## Difficulty", "", f"- Saturated (above 90%): {', '.join(b['saturated']) or 'none'}",
               f"- Discriminating: {', '.join(b['discriminating']) or 'none'}",
               f"- Unsolved (below 10%): {', '.join(b['unsolved']) or 'none'}"]
+    for split, tasks in report.get("diagnostics", {}).items():
+        lines += ["", f"## Diagnostics ({split})", ""] + _task_table(tasks)
     if report.get("practice"):
         lines += ["", "## Practice seeds (not results)", "",
                   "Episodes on practice seeds, where memory is written. They are in none of the figures above.", ""]
@@ -333,7 +340,6 @@ def _task_table(tasks: dict) -> list[str]:
 
 def write(out: Path, include_scaffold: bool = False) -> dict:
     report = build(out, include_scaffold)
-    (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     text = markdown(report)
     # Episodes whose result is a repeat: an earlier attempt ended on an infrastructure or
     # provider failure and was set aside (runner.matrix). Listed so a retry is never silent.
