@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gaussian splats from agent captures (scripts/run_agent_nav.py captures/<name>/).
+"""Gaussian splats from agent captures (scripts/run_legacy_agent_nav.py captures/<name>/).
 
 Runs in .venv-splat (nerfstudio 1.1.5 + gsplat + mujoco):
   splat.py prep  CAPTURE                     # seed points.ply from the depth frames

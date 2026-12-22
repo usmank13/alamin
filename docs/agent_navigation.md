@@ -126,7 +126,7 @@ agent-issued waypoint. Score a field or obstacle objective separately.
 
 The earlier runner's SDK loop, simulated tool implementations and automatic
 autonomy re-engagement have been retired. Historical recordings can still be
-opened with `scripts/replay_agent_nav.py`.
+opened with `scripts/replay_video.py`.
 The `scripts/run_agent_nav.py` entry point now invokes `--mission-drive` and
 takes the native launcher flags. Use `--agent-config` to select the provider.
 The old interactive operator inbox, `--llm` switch, replay recording and

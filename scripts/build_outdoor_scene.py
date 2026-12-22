@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Outdoor (non-agriculture) scene dirs for scripts/run_agent_nav.py.
+"""Outdoor (non-agriculture) scene dirs for scripts/run_legacy_agent_nav.py.
 
 usage: .venv/bin/python scripts/build_outdoor_scene.py OUT construction|urban
 
