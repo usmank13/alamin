@@ -17,6 +17,8 @@ def main(argv=None):
     parser.add_argument('--cache-dir',type=Path,help='Writable evidence cache (also SCENE_PIPELINE_CACHE)')
     parser.add_argument('--asset-store',type=Path,help='Retrieved asset library (also SCENE_PIPELINE_ASSET_STORE)')
     sub=parser.add_subparsers(dest='command',required=True)
+    from .real2sim.cli import add_commands
+    add_commands(sub)
     p=sub.add_parser('vehicles', help='List vehicle profiles or inspect simulator bindings')
     p.add_argument('vehicle', nargs='?')
     p.add_argument('--backend',choices=('mujoco','isaac'))
@@ -127,7 +129,10 @@ def main(argv=None):
             runtime=Runtime(backend=args.agent_backend,model=args.model,max_cost_usd=args.max_cost_usd,
                             responses=read_json(args.responses) if args.responses else [])
             agent_options=dict(runtime=runtime)
-        if args.command=='vehicles':
+        if args.command=='real2sim':
+            from .real2sim.cli import run_command
+            result=run_command(args)
+        elif args.command=='vehicles':
             from sim_harness.vehicles import catalog, resolve
             profiles = catalog()
             if args.vehicle and args.backend:
@@ -267,7 +272,10 @@ def main(argv=None):
                                metres_per_unit=args.metres_per_unit,render=not args.no_preview)
         elif args.command=='validate':
             config=read_json(args.scene/'generation.json') if (args.scene/'generation.json').exists() else {}
-            if config.get('domain')=='agriculture':
+            if (args.scene/'evidence.json').is_file() and (args.scene/'bundle/bundle.json').is_file():
+                from .real2sim.build import validate
+                result=validate(args.scene)
+            elif config.get('domain')=='agriculture':
                 from .agriculture import validate
                 result=validate(args.scene)
             else:
@@ -277,7 +285,9 @@ def main(argv=None):
             from .render import cycles
             result={'image':str(cycles(args.scene,blender=args.blender,samples=args.samples,resolution=args.resolution,view=args.view))}
         elif args.command=='preview':
-            if (args.scene/'generation.json').exists() and read_json(args.scene/'generation.json').get('domain')=='agriculture':
+            if (args.scene/'evidence.json').is_file() and (args.scene/'bundle/bundle.json').is_file():
+                from .real2sim.inspection import preview
+            elif (args.scene/'generation.json').exists() and read_json(args.scene/'generation.json').get('domain')=='agriculture':
                 from .agriculture import preview
             else:
                 from .render import preview

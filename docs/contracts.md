@@ -7,6 +7,7 @@ evidence to gather before treating an environment as representative.
 | Boundary | Producer | Consumer and invariant |
 | --- | --- | --- |
 | Scene intent | Human or modeling agent | `pipeline generate` resolves a declarative program into dimensions, poses, assets and SceneIR. Preserve the checks and source evidence. |
+| Registered measurements | [Real2sim adapters](real2sim.md) | Project into a local metric frame, preserve the evidence, emit an Inicio bundle and v1 runtime manifests. Compare separate depth observations after rendering. |
 | Field | Inicio exporter and vehicle factory | `pipeline agriculture import` checks bundle integrity and composes the field. `--engine both` emits per-engine stages and runtime manifests. |
 | Stage | Exporter or developer | `sim-runtime` reads a v1 JSON manifest. `sim` also accepts standalone MJCF or MJZ with a separate robot list. |
 | Control | Python factory or native bridge | The runtime owns the clock. A single controller owns joint commands. |

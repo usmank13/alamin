@@ -24,6 +24,14 @@ clock and reference trace. Keep measured inputs distinct from estimates and
 report what the validation actually checked. The scene generation path below
 covers declarative workspaces.
 
+For a DEM with engineering stations or a fitted RGB-D plant, follow
+`docs/real2sim.md`. Run `pipeline real2sim evidence PATH` to identify
+assumptions and name the missing measurement. Inspect the local frame,
+run `pipeline validate` and compare a separate calibrated recording with
+`pipeline real2sim score`. Preserve failed reports. Treat indirect estimates
+and synthetic views as hypotheses. Report export fidelity, real geometry
+error and physical response separately.
+
 ## Build from intent
 
 The agent chooses inventory, requirements, asset candidates and relationships;

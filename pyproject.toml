@@ -11,6 +11,7 @@ dependencies = ["mujoco==3.13.0", "numpy==2.5.3", "pillow==12.3.0"]
 
 [project.optional-dependencies]
 usd = ["usd-core>=25.5,<27"]
+real2sim = ["sim-harness[pipeline,usd]", "rasterio>=1.4,<2", "pyproj>=3.7,<4"]
 dev = ["pytest==9.1.1", "PyYAML>=6,<7"]
 evals = ["PyYAML>=6,<7"]
 rhizome = ["PyYAML>=6,<7", "dataclasses-json>=0.6,<1"]

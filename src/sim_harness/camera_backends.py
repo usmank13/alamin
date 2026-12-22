@@ -32,9 +32,10 @@ def _steps(n):
 
 
 class MujocoCameraAdapter:
-    def __init__(self, model, data, rig, *, class_ids=None, camera_names=None):
+    def __init__(self, model, data, rig, *, class_ids=None, camera_names=None, double_sided=False):
         import mujoco
         self.mj = mujoco
+        self.double_sided = double_sided
         self.model = model
         self.data = data
         self.rig = rig
@@ -69,6 +70,9 @@ class MujocoCameraAdapter:
                 self.renderers[size] = self.mj.Renderer(self.model, *size, max_geom=max(10000, self.model.ngeom + 32))
             r = self.renderers[size]
             r.update_scene(self.data, camera=idx)
+            if self.double_sided:
+                # Fitted blades are thin sheets, matching USD's doubleSided meshes.
+                r.scene.flags[self.mj.mjtRndFlag.mjRND_CULL_FACE] = 0
             pose = np.eye(4)
             pose[:3, :3] = self.data.cam_xmat[idx].reshape(3, 3) * [1, -1, -1]
             pose[:3, 3] = self.data.cam_xpos[idx]

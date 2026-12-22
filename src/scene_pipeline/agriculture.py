@@ -18,7 +18,7 @@ import numpy as np
 
 from sim_harness.export import export_mujoco
 from sim_harness.scene import _read_spec
-from .contracts import PipelineError, read_json, write_json
+from .contracts import PipelineError, read_json, sha256, write_json
 
 
 PROFILE = dict(schema_version=1, calibrated=False, chassis_mass_kg=70., wheel_mass_kg=2.,
@@ -33,11 +33,6 @@ PROFILE = dict(schema_version=1, calibrated=False, chassis_mass_kg=70., wheel_ma
 
 def vector(value):
     return ' '.join(f'{float(v):.9g}' for v in value)
-
-
-def sha256(path):
-    with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def checked_path(root, relative):
@@ -163,7 +158,7 @@ def terrain_data(bundle, root):
     return z, bounds
 
 
-def compile_environment(bundle, root, props=()):
+def compile_environment(bundle, root, props=(), *, rig=None):
     z, bounds = terrain_data(bundle, root)
     low = float(z.min()); height = max(.001, float(z.max()-low))
     xml = ET.Element('mujoco', model='agricultural_field')
@@ -194,6 +189,9 @@ def compile_environment(bundle, root, props=()):
             if max(high_m-low_m) >= .04:
                 ET.SubElement(world,'geom',name=identity+'_collision',type='ellipsoid',
                               pos=vector((high_m+low_m)/2),size=vector(np.maximum(.001,(high_m-low_m)/2)),group='3')
+    if rig is not None:
+        from sim_harness.camera_backends import add_mujoco_cameras
+        add_mujoco_cameras(xml, rig)
     spec = mujoco.MjSpec.from_string(ET.tostring(xml,encoding='unicode'),assets=assets)
     for item in props:
         name = item['name']
@@ -330,6 +328,7 @@ def compile_bundle(bundle_root, output, *, simulation=None, engine="mujoco", rig
                     classes[geom.name] = 4
             write_json(output/'mujoco.json',dict(schema_version=1,engine='mujoco',embodiment=selected,stage='scene.mjz',
                        rig=asdict(rig),camera_names=camera_names,class_ids=classes,profile='agriculture',
+                       render={'double_sided': simulation.get('render', {}).get('double_sided', False)},
                        palette=bundle_palette(bundle),timestep_s=float(model.opt.timestep)))
         write_json(output/'robot_profile.json',profile)
         write_json(output/'manifest.json',manifest)

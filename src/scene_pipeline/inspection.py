@@ -83,7 +83,10 @@ def inspect_path(path,*,viewer=False,open_browser=True):
         if scene is None:raise PipelineError('INSPECTION_SCENE','No compiled scene in this folder')
         result=subprocess.run([sys.executable,'-m','sim_harness.cli',str(scene),'--viewer','--backend','glfw'])
         return dict(passed=result.returncode==0,scene=str(scene))
-    if (root/'dataset.json').exists():page=dataset_page(root)
+    if (root/'evidence.json').is_file() and (root/'bundle/bundle.json').is_file():
+        from .real2sim.inspection import preview
+        page=preview(root)
+    elif (root/'dataset.json').exists():page=dataset_page(root)
     elif (root/'evaluation.json').exists():page=batch_page(root,read_json(root/'evaluation.json'))
     elif (root/'report.json').exists() and read_json(root/'report.json').get('kind')=='asset_retrieval_smoke' and (root/'index.html').exists():
         page=root/'index.html'

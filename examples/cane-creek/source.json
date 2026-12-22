@@ -1,0 +1,32 @@
+{
+  "project": "MoDOT Job J9S3773, Route D, Cape Girardeau County, Missouri: grading, pavement and bridge replacement over Cane Creek (bridge A9778 replaces P0714), 0.133 miles",
+  "letting": "2026-12-18, call H02",
+  "retrieved": "2026-11-28",
+  "plans_room": "https://modotweb.modot.mo.gov/BidLettingPlansRoom/Letting/Index/6188",
+  "files": {
+    "source/plans.pdf": "ViewStream/23260?type=plan (38 sheets, vector, no text layer)",
+    "source/xsections.pdf": "ViewStream/23261?type=plan (9 sheets)",
+    "source/bidbook.pdf": "ViewStream/23257?type=plan",
+    "source/roadjsp.pdf": "ViewStream/23258?type=plan",
+    "source/bridgejsp.pdf": "ViewStream/23259?type=plan"
+  },
+  "not_retrieved": "Electronic Deliverables (roadway and bridge: DGN, LandXML terrain and alignment) need a plans-room login",
+  "coordinates": {
+    "system": "MO-East modified state plane (ground), NAD83, NAVD88, US survey feet",
+    "to_state_plane": "multiply by average grid factor 0.99994275 (EPSG:26996 after converting feet to metres)",
+    "bridge_lat_lon": [37.412784, -89.701283],
+    "alignment_ne_ft": {
+      "100+00.00 begin": [576323.197, 1051374.243],
+      "101+14.22 PC": [576263.051, 1051471.345],
+      "104+00.67 PT": [576174.914, 1051741.047],
+      "104+91.61 PC": [576167.906, 1051831.711],
+      "107+61.80 PT": [576089.061, 1052087.845],
+      "112+29.22 end": [575856.771, 1052493.458]
+    }
+  },
+  "terrain": {
+    "terrain/dem_1m_600x400.tif": "600 m x 400 m crop of USGS 3DEP 1 m DEM, project MO_SE11County_B24 (2024 lidar), EPSG:26916",
+    "source_url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/MO_SE11County_B24/TIFF/USGS_1M_16_x26y415_MO_SE11County_B24.tif"
+  },
+  "notes": "MoDOT states the electronic drawings are not contract documents. Plans are posted for bidding and may be taken down after the letting."
+}

@@ -34,6 +34,24 @@ PYTHONPATH="$PWD/src" "$HOME/isaacsim/python.sh" -m sim_harness.runtime \
   --report outputs/rotor-isaac.json
 ```
 
+## Reconstruct a measured site
+
+Build the included Cane Creek terrain from a 1 m LiDAR elevation grid and
+six engineering plan stations. Inspect the registration and export runnable
+MuJoCo and Isaac scenes without a robot checkout.
+
+```bash
+uv sync --locked --inexact --extra real2sim
+export MUJOCO_GL=egl  # or osmesa
+pipeline real2sim terrain examples/cane-creek/site.json --output outputs/creek
+pipeline validate outputs/creek
+pipeline inspect outputs/creek --no-open
+```
+
+The [real2sim guide](docs/real2sim.md) covers adding a robot, importing
+calibrated RGB-D plant fits and scoring depth against a withheld view.
+Check the export and the real-world error separately.
+
 ## Connect a controller
 
 The [speed controller](examples/rotor/controller.py) reads shaft velocity

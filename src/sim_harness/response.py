@@ -71,8 +71,7 @@ def compare_file(scene: RuntimeManifest, path: Path):
 
     raw = path.read_bytes()
     reference = json.loads(raw)
-    with scene.stage.open("rb") as stream:
-        stage_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    stage_hash = scene.stage_sha256()
     with open_runtime(scene, motors=True) as (runtime, joints, _):
         result = compare(runtime, joints, reference)
     return dict(result, engine=scene.config["engine"], stage_sha256=stage_hash,

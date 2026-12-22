@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source": "source.json",
+  "dem": "terrain/dem_1m_600x400.tif",
+  "dem_sha256": "ebd5cbc037fcd213523de1d1167832714d85d8d391d25b1b6f8bf2e196595770",
+  "dem_epsg": 26916,
+  "elevation_unit": "m",
+  "vertical_datum": "NAVD88 assumed from 3DEP product, no independent vertical control",
+  "plan_grid_epsg": 26996,
+  "ground_to_grid": 0.99994275
+}

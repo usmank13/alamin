@@ -28,6 +28,9 @@ class RuntimeManifest:
         engine = cfg.get("engine")
         if engine not in ("mujoco", "isaac"):
             raise ValueError(f"{path}: unknown engine {engine!r}")
+        render = cfg.get("render") or {}
+        if not isinstance(render, dict) or type(render.get("double_sided", False)) is not bool:
+            raise ValueError(f"{path}: expected render options with boolean double_sided")
         if "physics_backend" in cfg and (engine != "isaac" or cfg["physics_backend"] not in ("physx", "newton")):
             raise ValueError(f"{path}: physics_backend must be physx or newton on Isaac")
         if engine == "isaac" or "timestep_s" in cfg:
@@ -49,6 +52,10 @@ class RuntimeManifest:
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"{path}: invalid camera rig ({error})") from error
         return cls(path, cfg, stage, rig, hashlib.sha256(raw).hexdigest())
+
+    def stage_sha256(self):
+        with self.stage.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
 
     def check_step(self, dt):
         if not math.isfinite(dt) or dt <= 0:

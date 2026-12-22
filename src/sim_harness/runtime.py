@@ -152,7 +152,8 @@ def open_runtime(manifest, *, motors=False, joint_limits=None, imu=None, duratio
                 from scene_pipeline.rhizome_hardware import set_mujoco_limits
                 set_mujoco_limits(model, joint_limits)
             runtime = MujocoCameraAdapter(model, data, rig, class_ids=config.get('class_ids'),
-                                          camera_names=config.get('camera_names'))
+                                          camera_names=config.get('camera_names'),
+                                          double_sided=(config.get('render') or {}).get('double_sided', False))
             if motors:
                 joints = MujocoJoints(model, data)
             dt = float(model.opt.timestep)
@@ -257,6 +258,8 @@ def run(args, scene=None):
             classes = {int(i):v for i,v in config.get('palette',{}).items()}
             archive = resources.enter_context(RigArchive(args.archive, rig, args.fps, classes=classes or None,
                                                          profile=config.get('profile','custom'), source=config['stage']))
+            archive.meta.update(engine=config["engine"], manifest_sha256=scene.sha256,
+                                stage_sha256=scene.stage_sha256())
         timing = Timing(args.socket_dir.parent / 'timing.jsonl' if args.bridge else None)
         resources.callback(timing.close)
         if hasattr(runtime, 'timing'):
@@ -315,7 +318,7 @@ def run(args, scene=None):
                     captures=next_capture, cameras=[c.name for c in rig.cameras])
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('manifest',type=Path)
     parser.add_argument('--seconds', type=float, help='Run duration in seconds (default 1)')
@@ -329,7 +332,7 @@ def main():
     control.add_argument('--bridge',type=Path,help='Rhizome motor bindings and named SHM camera endpoints')
     parser.add_argument('--socket-dir',type=Path,default=Path('/tmp'))
     parser.add_argument('--realtime',action='store_true')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.report and args.report.exists():
         parser.error(f'Report already exists: {args.report}')
     if args.compare and (args.archive or args.realtime or args.seconds is not None):

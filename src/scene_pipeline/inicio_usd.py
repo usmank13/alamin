@@ -194,8 +194,8 @@ def _articulation(stage, model, data, material, label):
     return paths[root], parents, joints
 
 
-def export_field(output, source, bundle, model, data, profile, rig=None):
-    """Use the same validated spawn, inertias, wheel axes and geometry as MuJoCo."""
+def author_environment(output, source, bundle, timestep, friction):
+    """Build the metric stage shared by static reconstructions and vehicle scenes."""
     from pxr import UsdShade
     path = Path(output)
     stage = Usd.Stage.CreateNew(str(path / 'scene.usdc'))
@@ -206,11 +206,11 @@ def export_field(output, source, bundle, model, data, profile, rig=None):
     scene = UsdPhysics.Scene.Define(stage, '/World/Physics')
     scene.CreateGravityDirectionAttr(Gf.Vec3f(0, 0, -1))
     scene.CreateGravityMagnitudeAttr(9.81)
-    scene.GetPrim().CreateAttribute('physxScene:timeStepsPerSecond', Sdf.ValueTypeNames.UInt).Set(round(1/model.opt.timestep))
+    scene.GetPrim().CreateAttribute('physxScene:timeStepsPerSecond', Sdf.ValueTypeNames.UInt).Set(round(1/timestep))
     material = UsdShade.Material.Define(stage, '/World/Surface')
     contact = UsdPhysics.MaterialAPI.Apply(material.GetPrim())
-    contact.CreateStaticFrictionAttr(profile['friction'][0])
-    contact.CreateDynamicFrictionAttr(profile['friction'][0])
+    contact.CreateStaticFrictionAttr(friction)
+    contact.CreateDynamicFrictionAttr(friction)
     contact.CreateRestitutionAttr(0.)
     UsdLux.DomeLight.Define(stage, '/World/Light').CreateIntensityAttr(800.)
     z, bounds = terrain_data(bundle, source)
@@ -237,6 +237,14 @@ def export_field(output, source, bundle, model, data, profile, rig=None):
                 _pose(proxy, (hi+lo)/2)
                 proxy.AddScaleOp().Set(_vec(np.maximum(.001,(hi-lo)/2)))
                 _collider(proxy, material)
+    return stage, material
+
+
+def export_field(output, source, bundle, model, data, profile, rig=None):
+    """Use the same validated spawn, inertias, wheel axes and geometry as MuJoCo."""
+    path = Path(output)
+    stage, material = author_environment(path, source, bundle, model.opt.timestep, profile['friction'][0])
+    classes = bundle['class_names']
     chassis, parents, joints = _articulation(stage, model, data, material, classes['4'])
     rig = bundle_rig(profile['cameras']) if rig is None else rig
     add_usd_cameras(stage, rig, parents)
