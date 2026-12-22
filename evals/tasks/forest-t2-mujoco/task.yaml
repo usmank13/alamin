@@ -1,0 +1,57 @@
+id: forest-t2-mujoco
+family: forest
+tier: 2
+backend: mujoco
+embodiment: forest_masticator
+status: v1
+description: >
+  The MuJoCo original of forest-t2 (which now runs on Isaac Sim with the Rhizome stack), kept for
+  comparison: paused physics with charged deliberation, ideal odometry, the grid from a side adapter.
+  Mulch the understory of a 12 m by 7 m forest plot with a remote tracked carrier and a
+  1.48 m front drum, keeping the drum out of the buffers around retained trees and rocks
+  and inside the plot, within 10 minutes of machine time. The model's deliberation between
+  tool calls is run in the simulation and counts against those 10 minutes. The seed sets how many retained
+  trees and boulders stand in and beside the plot and where (one to three trees inside, one or
+  two boulders, one of them on a swath line, some objects just outside an edge), so some plots
+  leave whole swaths open and others break most swaths. Boulders vary in size; those under
+  0.75 m are below the obstacle grid's tall-cell cutoff and only the cameras show them.
+  The agent sees the plot rectangle, five cameras, odometry and the depth obstacle grid's
+  guards (on for every arm; the `obstacle_reflex` parameter can turn it off per arm through
+  spec.REFLEX_OFF_ARMS); native LocalControl drives each leg for every arm. Success: the
+  treatable area cut is at least the scripted plan's coverage for the seed less 0.08
+  (0.65 to 0.78 over the splits), at most 0.25 m2 is cut inside buffers or outside the
+  plot, and no retained object is touched.
+sim:
+  entry: agent_evals.tasks.forest:ForestMasticator
+  ready_s: 180
+  arm_params: [obstacle_reflex]                      # set per arm by spec.arm_params
+  params:
+    assets: runs/forest-masticator                   # robot-bogie/ and fuel-templates/, relative to the station
+    inicio_bundle: runs/inicio-dual-engine/bundle    # source of the fuel templates if they are missing
+    host_build: native-isaac-host312/host            # verified Rhizome host build (LocalControl)
+    # A torch with torchvision for the nav grid's ml-aigen-tools import chain; the eval
+    # venv has neither. Appended to sys.path, so the venv's own packages keep priority.
+    torch_site: ~/Desktop/ml-aigen-tools/venv/lib/python3.12/site-packages
+    time_mode: charged          # model deliberation runs in the simulation (paused: the original convention)
+    odom_drift_per_m: 0.0       # seeded odometry drift, m per m travelled (pose seen by agent and LocalControl)
+    odom_heading_drift_deg_per_m: 0.0
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 600, tool_calls: 150, wall_s: 3600, max_turns: 200}
+node:
+  embodiment: machine
+  skill: forest-camera-check
+  prompt: >
+    Start with run_skill forest-camera-check (survey) and inspect_forest. Use the
+    maneuver-specific checks (forward, reverse, pivot) for recoveries, and view_camera for
+    ambiguous objects. Observe after unexpected stops. Report any observed hazards,
+    remaining gaps and uncertainty.
+measures:
+  "Fuel cut (fraction)": fuel_fraction
+  "Treatable area cut (fraction)": area_fraction
+  "Machine time (s)": sim_time_s
+  "Travel (m)": travel_m
+  "Cut inside retention buffers (m2)": retention_buffer_treated_m2
+  "Protected contacts": protected_contacts
+  "Moving share of mission time": moving_share
+  "Stops": stops
+  "Deliberation charged (s)": deliberation_charged_s

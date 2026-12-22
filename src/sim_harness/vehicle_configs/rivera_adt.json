@@ -1,0 +1,351 @@
+{
+  "id": "rivera_adt",
+  "family": "articulated_tipper",
+  "drive": {
+    "wheelbase_m": 5.3,
+    "terrain_samples_m": [
+      [
+        3,
+        0
+      ],
+      [
+        -3.1,
+        0
+      ],
+      [
+        0,
+        1.45
+      ],
+      [
+        0,
+        -1.45
+      ]
+    ]
+  },
+  "links": {
+    "chassis": "truck",
+    "bed": "bed_body",
+    "tailgate": "tailgate"
+  },
+  "actuators": {
+    "bed": "hoist",
+    "tailgate": "gate"
+  },
+  "cameras": [
+    {
+      "name": "front",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        5.65,
+        0,
+        3.58
+      ],
+      "quaternion_wxyz": [
+        -0.4449967138,
+        0.5495251811,
+        -0.5495251811,
+        0.4449967138
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "rear",
+      "width": 640,
+      "height": 480,
+      "fx": 261.914040257,
+      "fy": 261.914040257,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        -6.0,
+        0,
+        1.62
+      ],
+      "quaternion_wxyz": [
+        -0.4255474756,
+        0.5647205911,
+        0.5647205911,
+        -0.4255474756
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "left",
+      "width": 640,
+      "height": 480,
+      "fx": 248.52727531,
+      "fy": 248.52727531,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.8,
+        2.04,
+        3.45
+      ],
+      "quaternion_wxyz": [
+        -0.5055753653,
+        0.8414187314,
+        0.163555217,
+        -0.0982738998
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "right",
+      "width": 640,
+      "height": 480,
+      "fx": 248.52727531,
+      "fy": 248.52727531,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.8,
+        -2.04,
+        3.45
+      ],
+      "quaternion_wxyz": [
+        -0.0982738998,
+        0.163555217,
+        0.8414187314,
+        -0.5055753653
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "bed",
+      "width": 640,
+      "height": 480,
+      "fx": 324.341385107,
+      "fy": 324.341385107,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        1.9,
+        0,
+        5.55
+      ],
+      "quaternion_wxyz": [
+        -0.28760623847595074,
+        0.645974188021251,
+        0.645974188021251,
+        -0.28760623847595074
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    }
+  ],
+  "backends": {
+    "isaac": {
+      "adapter": "usd_from_mjcf",
+      "equipment": "rivera_pair",
+      "paint": "yellow",
+      "soil_contact": {
+        "bed_friction": 0.35,
+        "friction": 0.68,
+        "yield_stress_pa": 500
+      }
+    }
+  },
+  "asset": "dispatch.xml",
+  "bed_bounds_m": [
+    [
+      -1.22,
+      -1.66,
+      -0.075
+    ],
+    [
+      5.18,
+      1.66,
+      2.15
+    ]
+  ],
+  "hoist_linkage": {
+    "chassis_pin_m": [
+      -1.68,
+      0,
+      1.56
+    ],
+    "bed_pin_m": [
+      5.56,
+      0,
+      -0.09
+    ],
+    "tilt_joint": "ram_tilt",
+    "slide_joints": [
+      "ram_stage_2",
+      "ram_stage_3"
+    ]
+  },
+  "bed_interior": {
+    "rear_to_front_x_m": [
+      -1.19,
+      -0.76,
+      0.94,
+      4.68,
+      5.03,
+      5.15,
+      5.19
+    ],
+    "center_floor_z_m": [
+      0.67,
+      0.66,
+      -0.006,
+      -0.047,
+      1.07,
+      1.49,
+      1.67
+    ],
+    "side_half_width_m": [
+      0,
+      0.64,
+      1.35,
+      1.6,
+      1.627,
+      1.65
+    ],
+    "side_z_m": [
+      -0.05,
+      -0.015,
+      0.88,
+      1.09,
+      1.49,
+      1.6
+    ]
+  },
+  "nav_cameras": [
+    {
+      "name": "nav_front",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        6.7,
+        0,
+        1.9
+      ],
+      "quaternion_wxyz": [
+        -0.3265055756,
+        0.6272113751,
+        -0.6272113751,
+        0.3265055756
+      ],
+      "modalities": [
+        "rgb",
+        "depth"
+      ]
+    },
+    {
+      "name": "nav_rear",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        -6.1,
+        0,
+        1.6
+      ],
+      "quaternion_wxyz": [
+        -0.3265055756,
+        0.6272113751,
+        0.6272113751,
+        -0.3265055756
+      ],
+      "modalities": [
+        "rgb",
+        "depth"
+      ]
+    },
+    {
+      "name": "nav_left",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.0,
+        1.9,
+        2.4
+      ],
+      "quaternion_wxyz": [
+        -0.4617486132,
+        0.8870108332,
+        -0.0,
+        0.0
+      ],
+      "modalities": [
+        "rgb",
+        "depth"
+      ]
+    },
+    {
+      "name": "nav_right",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.0,
+        -1.9,
+        2.4
+      ],
+      "quaternion_wxyz": [
+        0.0,
+        -0.0,
+        0.8870108332,
+        -0.4617486132
+      ],
+      "modalities": [
+        "rgb",
+        "depth"
+      ]
+    }
+  ],
+  "body_m": {
+    "front": 6.7,
+    "rear": 6.2,
+    "half_width": 1.83
+  }
+}

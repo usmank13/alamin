@@ -21,32 +21,35 @@ def combo_frame(rgb, depth_m, timestamp_ns):
 
 
 class ShmCamera:
-    def __init__(self, path, width=640, height=480):
-        import gi
-        gi.require_version('Gst', '1.0')
-        from gi.repository import Gst
-        self.Gst = Gst
-        Gst.init(None)
-        if not Gst.ElementFactory.find('shmsink'):
-            raise RuntimeError('GStreamer shmsink missing; install gstreamer1.0-plugins-bad')
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        # Rhizome's combo reader treats this as an opaque, oversized GRAY8 frame.
-        self.pipeline = Gst.parse_launch(
-            f'appsrc name=source is-live=true format=time do-timestamp=true '
-            f'caps="video/x-raw,format=GRAY8,width={width},height={height*2},framerate=15/1" '
-            f'! shmsink socket-path={path} shm-size={width*height*6*4} '
-            'wait-for-connection=false sync=false')
-        self.source = self.pipeline.get_by_name('source')
-        self.pipeline.set_state(Gst.State.PLAYING)
+    """Use the system GStreamer runtime when the simulator Python omits GI."""
+    def __init__(self, path, width=640, height=480, *, fps=15):
+        from .gst_camera import GstCamera
+        self.proc = None
+        try:
+            self.camera = GstCamera(path, width, height, fps=fps)
+        except ImportError:
+            import os
+            import subprocess
+            python = os.environ.get('ALAMIN_GST_PYTHON', '/usr/bin/python3')
+            exe = Path(__file__).with_name('gst_camera.py')
+            self.proc = subprocess.Popen([python, '-I', str(exe), str(path), str(width), str(height), str(fps)],
+                                         stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+            if self.proc.stdout.readline() != b'ready\n':
+                self.close()
+                raise RuntimeError('Could not start system GStreamer SHM publisher')
 
     def push(self, payload):
-        buffer = self.Gst.Buffer.new_allocate(None, len(payload), None)
-        buffer.fill(0, payload)
-        if self.source.emit('push-buffer', buffer) != self.Gst.FlowReturn.OK:
-            raise RuntimeError('SHM camera rejected frame')
-        message = self.pipeline.get_bus().pop_filtered(self.Gst.MessageType.ERROR)
-        if message:
-            raise RuntimeError(str(message.parse_error()))
+        if self.proc is None:
+            return self.camera.push(payload)
+        self.proc.stdin.write(payload)
+        self.proc.stdin.flush()
+        if self.proc.stdout.readline() != b'ok\n':
+            raise RuntimeError('System GStreamer SHM publisher failed')
 
     def close(self):
-        self.pipeline.set_state(self.Gst.State.NULL)
+        if self.proc is None:
+            self.camera.close()
+        else:
+            self.proc.stdin.close()
+            self.proc.stdout.close()
+            self.proc.wait()

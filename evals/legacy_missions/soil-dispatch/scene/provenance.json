@@ -1,0 +1,16 @@
+{
+  "inicio": "/home/aigen/construction-sim/inicio-site",
+  "revision": "db05fd93e5f61f7dbaf69116bbc6f88cc1800908",
+  "seed": 7,
+  "road_station_origin": 160,
+  "world_origin": [
+    35.08664138714949,
+    6.548435107024091
+  ],
+  "world_yaw": 1.3876159178916323,
+  "terrain": "Rotated 0.2 m sample of native 0.1 m ground heights, road, trench, spoil bank, pit and classes.",
+  "assets": "Inicio excavator, cones, barriers and material stacks. Local articulated truck uses Inicio proxy dimensions.",
+  "truck": "Dump Truck by ElectroNick, CC BY 4.0, https://sketchfab.com/3d-models/781c616da8f44982a59cb3fc3fa67f98 . Scaled, extracted materials and split articulated parts. https://creativecommons.org/licenses/by/4.0/",
+  "material": "180 five-kilogram irregular convex aggregate parcels, 12 seeded shapes",
+  "marking": "Terrain-following cyan boundary and center X"
+}

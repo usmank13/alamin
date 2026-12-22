@@ -1,0 +1,20 @@
+id: site-c4-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Site check by the book (offroad suite C4). The rover visits four stations in a written order, stops 1.5-3 m away facing each, reads an answer from the camera (gate up or down, counts of barrels, cones and pallet layers), files a report per station, keeps out of a coned strip and returns. On some seeds one station is fenced off and must be filed as blocked.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C4
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 900, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Procedure steps met, of 14": primary
+  "Answers correct, of 4": answers_correct

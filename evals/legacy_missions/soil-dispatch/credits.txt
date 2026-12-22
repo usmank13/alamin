@@ -1,0 +1,8 @@
+Excavadora by J. César Navarrete (JcVisualPro)
+https://sketchfab.com/3d-models/0554591efbfe4cd48f56d3d352a8555b
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Objaverse 1.0 UID 0554591efbfe4cd48f56d3d352a8555b.
+Processed with Inicio asset_build.py and asset_recipes.json at db05fd93e5f61f7dbaf69116bbc6f88cc1800908.
+Converted to five part meshes, rescaled, decimated, recolored and articulated for MuJoCo. Bucket collision surfaces fitted to the converted mesh.
+Dump truck attribution is in scene/tipper/ATTRIBUTION.txt.
+Dump Truck by ElectroNick, CC BY 4.0, https://sketchfab.com/3d-models/781c616da8f44982a59cb3fc3fa67f98 . Scaled, extracted materials and split articulated parts. https://creativecommons.org/licenses/by/4.0/

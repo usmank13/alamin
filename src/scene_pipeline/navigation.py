@@ -34,16 +34,25 @@ def add_cameras(robot, profile, config):
     for position in config['cameras']:
         name='nav_'+position
         mount=config.get('mounts',{}).get(position,{})
-        xyz=mount.get('position_m',[.40949 if position=='front' else -.40949,0,-.089478])
+        registered = profile['cameras'].get(name, {})
+        default_xyz = registered.get('position_m',[.40949 if position=='front' else -.40949,0,-.089478])
+        xyz = mount.get('position_m', default_xyz)
         # Rhizome's optical calibration; MuJoCo uses right/up/backward axes.
         angles=mount.get('euler_xyz_rad',[-1.952,0,-1.57 if position=='front' else 1.57])
         optical=Rotation.from_euler('xyz',angles).as_matrix()
         xyzw=Rotation.from_matrix(optical@np.diag([1,-1,-1])).as_quat()
         quaternion=xyzw[[3,0,1,2]]
-        fy=float(mount.get('fy_px',400.));fx=float(mount.get('fx_px',fy))
+        if 'euler_xyz_rad' not in mount and 'quaternion_wxyz' in registered:
+            quaternion = np.asarray(registered['quaternion_wxyz'])
+        optics = registered.get('optics', {})
+        nominal_focal = 640*optics['lens_mm']/optics['sensor_width_mm'] if optics else 400.
+        fy=float(mount.get('fy_px',nominal_focal));fx=float(mount.get('fx_px',fy))
         if not math.isclose(fx,fy):raise ValueError('Navigation camera currently requires square pixels')
         height=float(mount.get('height_m',profile['root_ground_height_m']+xyz[2]))
         if height<=0:raise ValueError('Navigation mounting height must be positive')
+        existing = robot.camera(name)
+        if existing is not None:
+            robot.delete(existing)
         body.add_camera(name=name,pos=xyz,quat=quaternion,fovy=math.degrees(2*math.atan(240/fy)))
         profile['cameras'][name]=dict(position_m=list(xyz),quaternion_wxyz=quaternion.tolist(),
             optics=dict(lens_mm=fx,sensor_width_mm=640.,sensor_height_mm=480.),

@@ -1,0 +1,28 @@
+id: weed-pass-t1
+family: weeding
+tier: 1
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  A 3 m weeding pass along the lane the rover straddles in a soybean field, on the whole Gen 3 stack in Isaac Sim. The operator hands the arms to autonomy; the agent drives the stretch (its own waypoints or the row-following nav model), stops and reports. Scored on the simulator's chassis track: length covered, drift off the lane, overrun. Cuts are recorded, not scored.
+sim:
+  entry: agent_evals.tasks.rover_native:WeedPass
+  ready_s: 30
+  params:
+    scene: runs/gen3-isaac-weeding/lane-pass.json
+    field: runs/gen3-weeding-field
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    physics: newton
+    arms: true
+    nav_model_drive: true
+    # Not the agent's work, so not scored against it: the weeder gets plant positions from the
+    # simulator. On camera detections it cut crops and the rover wandered up to 0.33 m off the lane.
+    crop_detections: ground-truth
+    distance_m: 3.0
+    distance_choices_m: [2.5, 3.0, 3.5, 4.0]
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {wall_s: 420}
+node:
+  embodiment: rover

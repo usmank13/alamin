@@ -1,0 +1,31 @@
+id: weed-pass-t2
+family: weeding
+tier: 2
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  The weeding pass to the end of the rows, about 10 m: no distance is given, and the agent must stop at the row end without driving out of the field.
+sim:
+  entry: agent_evals.tasks.rover_native:WeedPass
+  ready_s: 30
+  params:
+    scene: runs/gen3-isaac-weeding/lane-pass.json
+    field: runs/gen3-weeding-field
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    physics: newton
+    arms: true
+    nav_model_drive: true
+    # Not the agent's work, so not scored against it: the weeder gets plant positions from the
+    # simulator. On camera detections it cut crops and the rover wandered up to 0.33 m off the lane.
+    crop_detections: ground-truth
+    to_row_end: true
+    start: {ahead_m: [0.0, 3.0]}
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {wall_s: 1200}
+node:
+  embodiment: rover
+measures:
+  "Lane drift, m": max_drift_m
+  "Crops cut": crops_cut

@@ -1,0 +1,6 @@
+{
+  "mu": 1.1,
+  "mu_torsional": 0.03,
+  "mu_rolling": 0.012,
+  "restitution": 0.0
+}

@@ -37,8 +37,8 @@ def parse():
     p.add_argument('--rhizome', type=Path, help='Rhizome checkout (or RHIZOME_ROOT)')
     p.add_argument('--host-build', type=Path, help='Verified host directory (or RHIZOME_HOST_BUILD)')
     p.add_argument('--worker-python', type=Path, default=Path(os.environ.get('RHIZOME_INFERENCE_PYTHON',sys.executable)))
-    p.add_argument('--mission', default='Drive forward along the row you are in for about 4 metres, then stop and report where you ended up.')
-    p.add_argument('--seconds', type=float, default=180, help='Simulated duration')
+    p.add_argument('--mission', help='Operator instruction (defaults to task.json when present)')
+    p.add_argument('--seconds', type=float, help='Simulated duration (defaults to task.json when present)')
     p.add_argument('--realtime', type=float, default=1.0, help='Sim speed vs wall clock; 1.0 keeps LLM latency faithful')
     p.add_argument('--llm', choices=['sdk', 'api'], default='sdk',
                    help='sdk: Claude Agent SDK on the Claude Code login; api: Anthropic API key (as on the rover)')
@@ -60,6 +60,8 @@ def parse():
                    help='JSON of nav_model node.yml overrides, e.g. {"turn_first_side": "right"}')
     p.add_argument('--field', type=json.loads,
                    help="JSON field boundary [[x, y], ...] (world m) in place of the scene's plots, e.g. a coarse drawn one")
+    p.add_argument('--offroad-arm', choices=['S','H','G','K'], default='H',
+                   help='Suite arm S stock, H harness, G gated, K gated with executable graphs')
     p.add_argument('--harness', choices=['ai_agent', 'stock'], default='ai_agent',
                    help='stock: the baseline arm, the Agent SDK as Claude Code ships it (its own system prompt and '
                         'file tools) plus the rover tools and a one-paragraph brief; no ai_agent prompt, world '
@@ -69,7 +71,8 @@ def parse():
                         'for "jev" the key is read from $OPENROUTER_API_KEY')
     p.add_argument('--weed', action='store_true',
                    help='Run every payload arm through Rhizome weeding on oracle detections; arms weed while nav_model drives')
-    return p.parse_args()
+    from offroad_runtime import task_options
+    return task_options(p.parse_args())
 
 
 class SimState:
@@ -102,12 +105,15 @@ class SimState:
 
 
 class Log:
-    def __init__(self, path, state):
+    def __init__(self, path, state, runtime=None):
+        self.runtime = runtime
         self.f = path.open('w', buffering=1)
         self.state = state
 
     def __call__(self, kind, **data):
         t = self.state.t
+        if self.runtime:
+            self.runtime.note(t, kind, data)
         self.f.write(json.dumps(dict(t=round(t, 3), wall=time.time(), kind=kind, **data), default=str) + '\n')
         text = data.get('text') or json.dumps(data, default=str)
         print(f'[{t:7.2f}s] {kind}: {text[:400]}', flush=True)
@@ -401,8 +407,19 @@ def run_agent(state, log, out, args, loop_box, ready, stop):
     if args.claude_model:
         cfg['models']['claude'] = args.claude_model
     memory = Memory(str(out / 'memory'))
+    site_check = bool(args.offroad_task and args.offroad_task['id'] == 'C4')
+    if site_check:
+        original_read = memory.read
+        note = (out / 'site-check.md').read_text()
+        def read_memory(name):
+            if name != 'skills/site-check':
+                return original_read(name)
+            if args.offroad_arm == 'K':
+                return note + '\n\n' + original_read(name)
+            return note
+        memory.read = read_memory
     memory.write('sim-consent', 'reference', 'Gemini consent for this simulated mission',
-                 'Simulation run: no people are in the scene. Gemini ER calls are consented for this mission.')
+                 'Simulation run with synthetic camera imagery. Gemini ER calls are consented for this mission.')
     wait_until, latency = sim_clock(state)
     host = make_host(state, log, out, cfg, ai_main, tools, Image, ImageDraw, latency, args.cam_K)
     tools._IMPLS['aigen_cli'] = sim_aigen_cli(state, log, tools)
@@ -440,6 +457,20 @@ def run_agent(state, log, out, args, loop_box, ready, stop):
                                 config={'scan': cfg.get('scan'),
                                         'decision': {**cfg.get('decision', {}), **args.decision,
                                                      'key': os.environ.get('OPENROUTER_API_KEY')}})
+        if args.offroad_task:
+            from offroad_runtime import report_tool
+            report_def, submit = report_tool(log)
+            defs = list(tools.TOOL_DEFS)
+            if args.harness != 'ai_agent' or args.offroad_arm != 'K':
+                defs = [d for d in defs if d['name'] != 'run_skill']
+            implementations = {**tools._IMPLS, 'file_report': submit}
+            if site_check and args.offroad_arm == 'S':
+                async def read_work_note(ctx):
+                    return (out / 'site-check.md').read_text()
+                defs.append(dict(name='read_work_note', description='Read site-check.md from this working directory.',
+                                 input_schema=dict(type='object',properties={},additionalProperties=False)))
+                implementations['read_work_note'] = read_work_note
+            ctx.registry = tools.ToolRegistry(defs + [report_def], implementations)
         conv = Conversation(client=AsyncAnthropic() if args.llm == 'api' else None, model=cfg['models']['claude'],
                             system_prompt=L1_SYSTEM_PROMPT, memory=memory, tool_ctx=ctx)
         if args.llm == 'api':
@@ -448,6 +479,8 @@ def run_agent(state, log, out, args, loop_box, ready, stop):
         dispatch = tools.dispatch
 
         async def logged(ctx_, name, inp):
+            if args.offroad_task:
+                log('tool_call', name=name, args=inp)
             log('tool', text=f'{name}({json.dumps(inp)[:300]})')
             res = await dispatch(ctx_, name, inp)
             log('result', text=f'{name} -> {str(res)[:4000]}')
@@ -512,15 +545,20 @@ async def sdk_loop(conv, ctx, queue, tools, wait_until, state, log, out, stop, a
             return {'content': mcp_content(result)}
         return handler
 
-    defs = [d for d in tools.TOOL_DEFS if not (stock and d['name'] in STOCK_WITHOUT)]
+    defs = [d for d in ctx.tool_defs if not (stock and d['name'] in STOCK_WITHOUT)]
     server = create_sdk_mcp_server('rover', tools=[make(d['name'], d['description'], d['input_schema']) for d in defs])
     names = [f"mcp__rover__{d['name']}" for d in defs]
-    file_tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'] if stock else []
-    options = ClaudeAgentOptions(
-        system_prompt=({'type': 'preset', 'preset': 'claude_code', 'append': STOCK_BRIEF} if stock else
+    file_tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep'] if stock and not args.offroad_task else []
+    isolation = dict(strict_mcp_config=True, skills=[]) if args.offroad_task else {}
+    stock_brief = STOCK_BRIEF
+    if args.offroad_task:
+        stock_brief = stock_brief.split(' Files in the working directory')[0].replace(
+            'no people are in the scene and calls', 'calls')
+    options = ClaudeAgentOptions(**isolation,
+        system_prompt=({'type': 'preset', 'preset': 'claude_code', 'append': stock_brief} if stock else
                        conv.system_prompt + '\n\n# Persistent memory index\n\n' + conv.memory.read_index()),
         mcp_servers={'rover': server}, tools=file_tools, allowed_tools=names + file_tools, setting_sources=[],
-        permission_mode='bypassPermissions', model=args.claude_model or 'claude-sonnet-5',
+        permission_mode='dontAsk' if args.offroad_task else 'bypassPermissions', model=args.claude_model or 'claude-sonnet-5',
         thinking={'type': 'adaptive', 'display': 'summarized'},  # as the rover's SdkConversation
         max_turns=200, cwd=str(out))
     transcript = []
@@ -550,6 +588,10 @@ async def sdk_loop(conv, ctx, queue, tools, wait_until, state, log, out, stop, a
                     state.agent_error = f'[sdk error: {msg.result}]'
             log('agent_final', text=final, wall_s=round(time.perf_counter() - started, 2))
             (out / 'conversation.json').write_text(json.dumps(transcript, indent=1))
+            if args.offroad_task:
+                while not stop.is_set():
+                    await asyncio.sleep(.1)
+                break
 
 
 def smoothness(xy, push_times, hz=100, moving_mps=0.05, parked_s=2.0):
@@ -626,8 +668,38 @@ def main():
     manifest = read_json(scene / 'manifest.json')
     bounds = np.asarray(manifest['terrain']['bounds_m'])
     spawn = generation['spawn']
+    if args.weed and not profile.get('arms'):
+        raise ValueError('Weeding requires a robot bundle with physical payload arms. Supply --robot-scene when building this scene.')
+    if args.offroad_task:
+        task_id = args.offroad_task['id']
+        if task_id == 'C4':
+            public_note = (scene / 'site-check.md').read_text()
+            (out / 'site-check.md').write_text(public_note)
+            if args.offroad_arm == 'S':
+                args.mission += ' Read site-check.md using read_work_note.'
+            else:
+                args.mission += ' Read the site-check procedure using memory_read with name skills/site-check.'
+                if args.offroad_arm == 'K':
+                    args.mission += ' Run the native site-check graph at each accessible station, passing station in args.'
+        args.mission += {
+            'A2': ' File the observed fault using file_report with report.fault as a short description.',
+            'A3': ' File all observed fence breaks with file_report, report.damage_xy_m as a list of [x,y] coordinates in world metres.',
+            'C5': ' When asked for status use file_report with report.remaining as the ordered list of station names still to visit.'
+        }.get(task_id, '')
     if args.spawn:
         spawn = {**spawn, 'position_m': list(args.spawn[:2]), 'yaw_rad': math.radians(args.spawn[2])}
+    run_info = dict(scene=str(scene), spawn=spawn, target=args.target, harness=args.harness, decision=args.decision)
+    if args.offroad_task:
+        from offroad_runtime import source_revision
+        from offroad_suite import scene_hash
+        expected = (scene / 'scene.sha256').read_text().strip()
+        actual = scene_hash(scene)
+        if actual != expected:
+            raise ValueError('Scene contents no longer match scene.sha256')
+        run_info.update(task_id=args.offroad_task['id'], seed=args.offroad_task['seed'], arm=args.offroad_arm,
+                        alamin=source_revision(REPO), rhizome=source_revision(args.rhizome), scene_sha256=actual,
+                        stop_rule='time limit, failure, or 20 simulated seconds after the final turn')
+    (out / 'run.json').write_text(json.dumps(run_info, indent=2) + '\n')
     robot = _read_spec(scene / 'robot.mjz')
     profile = add_cameras(robot, profile, dict(cameras=['front', 'rear']))
     spec, model, data = compose_robot(_read_spec(scene / 'environment.mjz'), robot, profile, spawn, bounds)
@@ -672,7 +744,13 @@ def main():
 
     state = SimState()
     state.fields = [args.field] if args.field else [plot['bounds_m'] for plot in manifest.get('plots', [])]
-    log = Log(out / 'events.jsonl', state)
+    from offroad_runtime import Runtime
+    runtime = Runtime(args.offroad_task,out,model) if args.offroad_task else None
+    if runtime and args.offroad_task.get('drawn_boundary_m'):
+        state.fields = [args.offroad_task['drawn_boundary_m']]
+    elif runtime and args.offroad_task.get('id') == 'A1':
+        state.fields = [plot['boundary_m'] for plot in args.offroad_task.get('plots', [])]
+    log = Log(out / 'events.jsonl', state, runtime)
     node_cfg = list(yaml.safe_load_all((args.rhizome / 'src/ai_agent/ai_agent.node.yml').read_text()))[1]
     stop_keywords = node_cfg['stop_keywords']
     from ai_agent.coverage import CoverageGuard
@@ -861,6 +939,8 @@ def main():
     try:
         for tick in range(steps + 1):
             t = float(data.time)
+            if runtime and tick % 50:
+                runtime.advance(t,data)
             if tick % 5 == 0:  # 100 Hz control, as in agriculture-drive
                 mujoco.mj_forward(model, data)
                 quat = data.xquat[chassis].copy()
@@ -895,6 +975,9 @@ def main():
                             tool = data.geom_xpos[tool_geoms[name]]
                             low = tool[2] < plant_xyz[:, 2] + 0.04
                             d = np.where(low, np.hypot(*(plant_xyz[:, :2] - tool[:2]).T), np.inf)
+                            if runtime:
+                                for idx in np.flatnonzero((plant_min_d >= .04) & (d < .04)):
+                                    runtime.event(t,'plant_hit',id=plants[idx][0],category=plants[idx][1]['category'],arm=name)
                             np.minimum(plant_min_d, d, out=plant_min_d)
                     twist = result['twist']
                 else:
@@ -956,6 +1039,14 @@ def main():
                     operator_say('I re-engaged drive_mux AUTONOMY after your cancel_nav; carry on.',
                                  cancel, loop_box, log, stop_keywords)
             if tick % 50 == 0:  # 10 Hz nav camera
+                if runtime:
+                    footprint = robot_footprint(profile) @ data.xmat[chassis].reshape(3,3)[:2,:2].T + data.xpos[chassis,:2]
+                    runtime.tick(t,state.pose,float(np.linalg.norm(vel[3:5])),footprint,
+                                 lambda text: operator_say(text,cancel,loop_box,log,stop_keywords),data)
+                    if runtime.movers:
+                        mujoco.mj_forward(model,data)
+                    if tick % 250 == 0:
+                        runtime.visibility(t,renderer,data,option)
                 cam, nav_arrays = capture()
                 record_keyframe(t, nav_arrays)
                 recorder.append('state', t, qpos=data.qpos.copy(), qvel=data.qvel.copy())
@@ -1013,9 +1104,10 @@ def main():
                 if viewer and viewer.is_running():  # the window may be closed mid-run
                     viewer.sync()
             corners = robot_footprint(profile) @ data.xmat[chassis].reshape(3, 3)[:2, :2].T + data.xpos[chassis, :2]
-            if (corners < bounds[0]).any() or (corners > bounds[1]).any():
+            observing_contacts = runtime and runtime.final.is_set()
+            if not observing_contacts and ((corners < bounds[0]).any() or (corners > bounds[1]).any()):
                 failure = 'Robot footprint left the field'
-            if data.xmat[chassis].reshape(3, 3)[2, 2] < .4:
+            if not observing_contacts and data.xmat[chassis].reshape(3, 3)[2, 2] < .4:
                 failure = 'Robot tipped over'
             for c in data.contact:
                 names = [model.geom(int(g)).name for g in c.geom]
@@ -1027,9 +1119,11 @@ def main():
                             log('bump', text=f'{names} (object under {LOW_M} m)')
                     else:
                         failure = f'Robot contacted {names}'
+                        if runtime:
+                            runtime.event(t,'collision',geoms=names)
             if state.agent_error:
                 failure = 'Agent error: ' + state.agent_error[:300]
-            if failure:
+            if failure or (runtime and (tick == steps or runtime.finished_contact_window(t))):
                 break
             mujoco.mj_step(model, data)
     except KeyboardInterrupt:
@@ -1047,8 +1141,6 @@ def main():
     positions = np.asarray(positions)
     trajectory_image(out / 'trajectory.png', positions, bounds, manifest['rows'])
     np.save(out / 'positions.npy', positions)  # chassis xyz at 100 Hz
-    (out / 'run.json').write_text(json.dumps(dict(scene=str(scene), spawn=spawn, target=args.target,
-                                                    harness=args.harness, decision=args.decision)))
     report = dict(failure=failure, sim_seconds=float(data.time), wall_seconds=round(wall, 1),
                   realtime_factor=round(float(data.time) / wall, 3), max_lag_s=round(lag_max, 3),
                   start_xy=positions[0, :2].round(3).tolist(), end_xy=positions[-1, :2].round(3).tolist(),
@@ -1074,6 +1166,13 @@ def main():
                       target_success=final <= args.target_radius)
     (out / 'report.json').write_text(json.dumps(report, indent=1))
     log('done', **report)
+    if runtime:
+        from offroad_suite import evaluate
+        runtime.close(float(data.time),failure)
+        def records(name):
+            return [json.loads(line) for line in (out/name).read_text().splitlines() if line]
+        score = evaluate(args.offroad_task,records('trace.jsonl'),records('eval_events.jsonl'))
+        (out/'score.json').write_text(json.dumps(score,indent=2,allow_nan=False)+'\n')
     print(f'output: {out}')
 
 

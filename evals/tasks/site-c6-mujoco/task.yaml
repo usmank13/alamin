@@ -1,0 +1,20 @@
+id: site-c6-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Find two things. A blue drum and a pink crate have been left somewhere on the yard, each tucked behind a container, a mound or a machine, out of sight from the start and at least 16 m apart; where they are changes with the seed. The rover has no map. It must find both, stop within 3 m of each and report each one's position to within 1 m, inside 10 minutes.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C6
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 600, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Items found, of 2": primary
+  "Seconds to find both": found_all_s

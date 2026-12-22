@@ -10,8 +10,9 @@ requires-python = ">=3.12,<3.13"
 dependencies = ["mujoco==3.13.0", "numpy==2.5.3", "pillow==12.3.0"]
 
 [project.optional-dependencies]
+usd = ["usd-core>=25.5,<27"]
 dev = ["pytest==9.1.1"]
-rhizome = ["PyYAML>=6,<7"]
+rhizome = ["PyYAML>=6,<7", "dataclasses-json>=0.6,<1"]
 agent = ["pydantic-ai-slim[openrouter]==2.44.0"]
 # Runtime dependencies for the optional Rhizome agent adapter (docs/agent_navigation.md).
 agent-nav = [
@@ -40,6 +41,7 @@ pipeline = [
 
 [project.scripts]
 sim = "sim_harness.cli:main"
+sim-runtime = "sim_harness.runtime:main"
 pipeline = "scene_pipeline.cli:main"
 pipeline-ui = "scene_pipeline.web:main"
 cosmos-edge = "cosmos_edge.cli:main"

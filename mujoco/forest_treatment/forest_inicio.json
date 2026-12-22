@@ -1,0 +1,74 @@
+{
+  "robot": {
+    "type": "RAPTOR_30"
+  },
+  "lsystem": {
+    "seed": 8573,
+    "crop_skip_rate": 0.0,
+    "field_center": [
+      0,
+      0
+    ],
+    "field_bounds": {
+      "x": [
+        -40,
+        40
+      ],
+      "y": [
+        -21,
+        21
+      ]
+    },
+    "species": [
+      {
+        "key": "smooth_brome",
+        "count": 3,
+        "stage_range": [
+          0.54,
+          0.89
+        ]
+      },
+      {
+        "key": "wild_oat",
+        "count": 3,
+        "stage_range": [
+          0.57,
+          0.88
+        ]
+      },
+      {
+        "key": "western_wheatgrass",
+        "count": 3,
+        "stage_range": [
+          0.58,
+          0.89
+        ]
+      },
+      {
+        "key": "kochia",
+        "count": 3,
+        "stage_range": [
+          0.22,
+          0.3
+        ]
+      }
+    ],
+    "terrain": {
+      "mode": "flat",
+      "padding_bu": 130,
+      "subdivisions": 64,
+      "subdiv_level": 0,
+      "noise_amp_m": 0.008,
+      "fine_noise_amp_m": 0.001,
+      "macro_noise_amp_m": 0.045,
+      "voronoi_amp_m": 0.001,
+      "period_m": 3
+    },
+    "debris": {
+      "enabled": false
+    }
+  },
+  "simulation_export": {
+    "workers": 1
+  }
+}

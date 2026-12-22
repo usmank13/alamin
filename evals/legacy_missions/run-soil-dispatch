@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Run the Rhizome dispatch entirely on this workstation.
+set -euo pipefail
+station="$(cd "$(dirname "$0")" && pwd)"
+mission="$station/missions/soil-dispatch"
+cd "$mission"
+export MUJOCO_GL="${MUJOCO_GL:-egl}" OPENBLAS_NUM_THREADS=1 MCP_TOOL_TIMEOUT=1200000
+export PATH="$HOME/.local/bin:$PATH" PYTHONPATH="$station/alamin/scripts:$station/alamin/src:$station/rhizome/src"
+mixed="${HAUL_SCENE_ROOT:-$station/runs/mixed-earth-scene}"
+hardware="$station/runs/rock-haul-hardware"
+export ALAMIN_VEHICLE="${3:-${ALAMIN_VEHICLE:-haul_tipper}}"
+case "${1:-run}" in
+ mixed|isaac)
+   output="$(realpath -m "${2:-$station/runs/mixed-earth-$(date +%Y%m%d-%H%M%S)}")"
+   if [[ ! -f "$mixed/scene/mixed-seeds.npz" ]]; then
+     "$station/.venv/bin/python" "$mission/prepare_mixed.py" "$hardware" "$mixed"
+   fi
+   if [[ "$1" == isaac && -z "${HAUL_SCENE_ROOT:-}" ]]; then
+     wide="$station/runs/wide-earth-scene"
+     bench="$station/runs/excavator-bench-scene"
+     if [[ ! -f "$bench/scene/dispatch.xml" ]]; then
+       if [[ ! -f "$wide/scene/dispatch.xml" ]]; then
+         "$station/.venv/bin/python" "$mission/extend_pad.py" "$mixed" "$wide" 1.0
+       fi
+       "$station/.venv/bin/python" "$mission/clear_excavator.py" "$wide" "$bench"
+     fi
+     mixed="$bench"
+   fi
+   cd "$mixed"
+   kit="${ISAAC_ROOT:-$HOME/isaacsim-6.1/verified}"
+   export LD_PRELOAD="$kit/exts/isaacsim.pip.nv/pip_prebundle/nvidia/cuda_runtime/lib/libcudart.so.12${LD_PRELOAD:+:$LD_PRELOAD}"
+   if [[ "$1" == isaac ]]; then
+     export ALAMIN_BACKEND=isaac
+     "$station/.venv/bin/python" "$mission/live_agent.py" "$output" --sim-entry "$mission/isaac_dispatch_boot.py" --sim-python "$kit/python.sh" --field "$mixed/scene" --planner --model sonnet --mission "$(cat "$mission/mixed-mission.txt")"
+     cp -r "$mixed/scene" "$output/scene"
+     sed 's/ Playback transfers the original rock-haul-firm trace and particle trajectory.//' "$hardware/credits.txt" >"$output/credits.txt"
+     cd "$output"
+     exec "$station/.venv/bin/python" "$mission/package_isaac.py"
+   fi
+   "$station/.venv/bin/python" "$mission/live_agent.py" "$output" --field "$mixed/scene" --sim-entry "$mission/mixed_sim.py" --sim-python "$station/.venv/bin/python" --planner --model sonnet --mission "$(cat "$mission/mixed-mission.txt")"
+   exec "$station/run-soil-dispatch" render "$output"
+   ;;
+ run|check)
+   mode="${1:-run}"
+   stamp="$(date +%Y%m%d-%H%M%S)"
+   output="${2:-$station/runs/soil-$mode-$stamp}"
+   more=()
+   if [[ "$mode" == check ]]; then
+     more+=(--mission "This is a stationary simulator connection check. Use inspect_truck with the bed camera, report the hoist and load readings from that observation, then stop.")
+   fi
+   "$station/.venv/bin/python" live_agent.py "$output" --field "$mission/scene" --sim-python "$station/.venv/bin/python" --planner --model sonnet "${more[@]}"
+   if [[ "$mode" == run ]]; then exec "$station/run-soil-dispatch" render "$output"; fi
+   ;;
+ render)
+   output="$(realpath "${2:?supply a completed local run directory}")"
+   cd "$output"
+   assets="$mission"
+   if [[ -f soil-playback.npz ]]; then
+     assets="$mixed"
+     cp "$mixed/scripted-trace.json" .
+     cp "$mission/mixed-capture.json" capture.json
+     sed 's/ Playback transfers the original rock-haul-firm trace and particle trajectory.//' "$hardware/credits.txt" >credits.txt
+   else
+     cp "$mission/credits.txt" .
+   fi
+   for item in scene inicio; do
+     if [[ ! -e "$item" ]]; then cp -rL "$assets/$item" .; fi
+   done
+   if ! "$station/.venv/bin/python" -c 'import json,pathlib,sys; p=pathlib.Path("sensors/manifest.json"); sys.exit(0 if p.is_file() and json.loads(p.read_text()).get("complete") and pathlib.Path("dispatch.mp4").is_file() else 1)' 2>/dev/null; then
+     if [[ -d sensors ]]; then mv sensors "sensors-incomplete-$(date +%s)-$$"; fi
+     "$station/.venv/bin/python" "$mission/render.py"
+   fi
+   "$station/.venv/bin/python" "$mission/audit.py" >audit.log
+   "$station/.venv/bin/python" "$mission/verify.py" >verification.log
+   if [[ -f soil-playback.npz ]]; then
+     "$station/.venv/bin/python" "$mission/audit_mixture.py"
+     "$station/.venv/bin/python" "$mission/mixed_review.py"
+   fi
+   "$station/.venv/bin/python" "$mission/archive.py"
+   printf 'Saved %s/sensor-archive.tar.gz\n' "$output"
+   ;;
+ *) echo "Usage: $0 [run|check|mixed|isaac|render] [output-directory] [vehicle-id]" >&2; exit 2 ;;
+esac

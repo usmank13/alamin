@@ -14,6 +14,9 @@ def _read_spec(path):
     if path.suffix == ".mjz":
         return mujoco.MjSpec.from_zip(str(path))
     spec = mujoco.MjSpec.from_file(str(path))
+    # Attached meshes keep their original, child-relative filenames in MjSpec.
+    dependencies = [Path(name) for name in mujoco.mju_getXMLDependencies(str(path))]
+    nested = any(item != path and item.suffix.lower() == ".xml" for item in dependencies)
     for items, directory in ((spec.meshes, "meshdir"), (spec.textures, "texturedir"),
                              (spec.hfields, None)):
         for asset in items:
@@ -22,7 +25,15 @@ def _read_spec(path):
             if not asset.file:
                 continue
             folder = getattr(asset.compiler, directory) if directory else ""
-            source = path.parent / folder / asset.file
+            relative = Path(folder) / asset.file
+            source = path.parent / relative
+            if nested and not relative.is_absolute():
+                matches = [item for item in dependencies
+                           if item.parts[-len(relative.parts):] == relative.parts]
+                if len(matches) > 1:
+                    raise ValueError(f"Ambiguous asset {relative} in {path}: {matches}")
+                if matches:
+                    source = matches[0]
             if not asset.name:
                 asset.name = Path(asset.file).stem
             content = source.read_bytes()

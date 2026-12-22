@@ -1,0 +1,49 @@
+# The Gen 3 stack every Isaac rover task runs on, the same for every arm and task: a task
+# names this file as `stack:` in its params and may override single keys beside it
+# (merged by src/agent_evals/spec.py `load`). What each line is, what it was and what it
+# measured: docs/eval_config_overrides.md.
+physics: physx
+# The simulator profile, the same for every arm (docs/eval_config_overrides.md, "Simulator
+# profile": what each line is, what it was and what it measured).
+isaac:
+  physics:
+    # The robot's own wheel loop (PI velocity control, 42 N m, from the Rhizome checkout)
+    # and PhysX's PGS solver; with the built-in proportional drive and TGS the rover
+    # barely turned.
+    solver: PGS
+    wheels: [front_left, front_right, rear_left, rear_right]
+    wheel_drive: rhizome
+  timestep_s: 0.005                  # was 0.002
+  capture: {fps: 10, async_push: true}   # was 15; nav_model infers at 10
+  render:                            # was RaytracedLighting; the depth image is unchanged
+    app: {renderer: MinimalRendering, minimal_shading_mode: 2}
+    settings: {/rtx/sceneDb/ambientLightIntensity: 0.35}
+  imu_hz: 100                        # was one sample per physics step; the robot's imu_node is 100 Hz
+  fabric_on_capture: true
+  realtime_catch_up_s: 0.25          # never faster than real time for longer than this
+  cut_evaluation: false              # nothing is cut here: no blade-contact judge in the loop
+  node_cuda_devices: {nav_model: 1, crop_ie_0: 1, crop_ie_1: 1}   # the renderer has GPU 0 to itself
+# nav_model's camera frame age limit: the robot's own value (the other Isaac rover
+# tasks run 1.2 s for their slower frames).
+nav_frame_stale_sec: 0.25
+obstacle_detection: true
+# Rhizome's drive_control runs between /drive and the simulated wheels, with the robot
+# agent task's invariants: on a grid stop it holds the blocked direction and drive_mux
+# stays in AUTONOMY (docs/eval_config_overrides.md, "drive_control").
+drive_control: true
+# Without drive_control an obstacle stop took drive_mux out of AUTONOMY (nav_model's
+# OBSTACLE_* invariant on it) and disabled the agent, and the simulated operator
+# re-engaged up to this many times, each counted as an intervention. With drive_control
+# holding the stop that cannot happen, so the operator does not re-engage.
+operator_reengage: 0
+# The calibration the robot carries for its upper assembly's rest tilt on the suspension
+# (/etc/aigen/robot_overlay.yml: the IMU's rotation and the nav cameras' poses, as
+# calibrate_cameras writes them so that level ground at rest reads level). The simulated
+# Gen 3 stands nose up by this much on level ground (the transit start, before the first
+# drive: chassis pitch -1.340 deg, roll 0.000), from its rocker springs and rear arm mass;
+# without it odometry's z climbed 0.023 m per metre on the flat. Simulator setup, not a
+# stack change (docs/eval_config_overrides.md, "Upper assembly tilt calibration").
+assembly_tilt_deg: {roll: 0.0, pitch: -1.34}
+# Noise in what odometry reports (the stack and the agent; never scoring): wheel speeds
+# read this fraction high, and a gyro yaw-rate bias. Off by default.
+odometry_noise: {drift_per_m: 0.0, heading_drift_deg_per_min: 0.0}

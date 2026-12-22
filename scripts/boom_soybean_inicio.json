@@ -1,0 +1,15 @@
+{
+  "robot":{"type":"RAPTOR_30"},
+  "lsystem":{
+    "seed":7319,"crop_skip_rate":0.04,"field_center":[0,0],
+    "field_bounds":{"x":[-57,57],"y":[-29,29]},
+    "species":[
+      {"key":"soybean","rows":8,"cols":56,"row_spacing":7.62,"row_jitter":0.10,"col_spacing_min":1.92,"col_spacing_max":2.22,"stage_range":[0.14,0.27]},
+      {"key":"palmer","count":52,"stage_range":[0.17,0.32]},
+      {"key":"parthenium","count":36,"stage_range":[0.17,0.30]}
+    ],
+    "terrain":{"mode":"flat","padding_bu":145,"subdivisions":80,"subdiv_level":0,"noise_amp_m":0.001,"fine_noise_amp_m":0.0003,"macro_noise_amp_m":0.002,"voronoi_amp_m":0.0006},
+    "debris":{"enabled":false}
+  },
+  "simulation_export":{"workers":4}
+}

@@ -1,0 +1,14 @@
+{
+  "id": "raptor_30",
+  "family": "field_robot",
+  "field_factory": "scene_pipeline.embodiments:_raptor",
+  "sensors": "embodiment_profile",
+  "backends": {
+    "isaac": {
+      "adapter": "inicio_field"
+    },
+    "mujoco": {
+      "adapter": "inicio_field"
+    }
+  }
+}

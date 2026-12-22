@@ -17,17 +17,30 @@ def main(argv=None):
     parser.add_argument('--cache-dir',type=Path,help='Writable evidence cache (also SCENE_PIPELINE_CACHE)')
     parser.add_argument('--asset-store',type=Path,help='Retrieved asset library (also SCENE_PIPELINE_ASSET_STORE)')
     sub=parser.add_subparsers(dest='command',required=True)
+    p=sub.add_parser('vehicles', help='List vehicle profiles or inspect simulator bindings')
+    p.add_argument('vehicle', nargs='?')
+    p.add_argument('--backend',choices=('mujoco','isaac'))
     p=sub.add_parser('rhizome-inspect',help='Verify an install and inspect a runtime-selected Rhizome task')
     p.add_argument('--root',type=Path,help='Rhizome checkout (or RHIZOME_ROOT)')
     p.add_argument('--host-build',type=Path,help='Verified host directory (or RHIZOME_HOST_BUILD)')
     p.add_argument('--task',required=True,help='Name under src/tasks, without .yml')
     p.add_argument('--config-dir',type=Path,help='Explicit hardware configuration, such as payloads.yml')
     p.add_argument('--output',type=Path,help='Write the full configuration and provenance snapshot as JSON')
+    p=sub.add_parser('rhizome-bridge',help='Export a native launch and robot profile as simulator motor bindings')
+    p.add_argument('--launch',type=Path,required=True)
+    p.add_argument('--output',type=Path,required=True)
     agriculture=sub.add_parser('agriculture').add_subparsers(dest='agriculture_command',required=True)
+    agriculture.add_parser('embodiments',help='List registered vehicle IDs')
     p=agriculture.add_parser('generate');p.add_argument('--config',type=Path,required=True)
     p.add_argument('--inicio-root',type=Path,required=True);p.add_argument('--blender',required=True)
     p.add_argument('--output',type=Path,required=True);p.add_argument('--timeout',type=float,default=900)
+    p.add_argument('--engine',choices=('mujoco','isaac','both'),default='mujoco')
+    p.add_argument('--embodiment',help='Registered vehicle ID; overrides simulation.embodiment')
+    p.add_argument('--rig',type=Path,help='Optional calibrated camera rig JSON for both engines')
     p=agriculture.add_parser('import');p.add_argument('bundle',type=Path);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--engine',choices=('mujoco','isaac','both'),default='mujoco')
+    p.add_argument('--embodiment',help='Registered vehicle ID; overrides simulation.embodiment')
+    p.add_argument('--rig',type=Path,help='Optional calibrated camera rig JSON for both engines')
     p=agriculture.add_parser('robot',help='Compose the articulated Gen 3 export with an existing field')
     p.add_argument('scene',type=Path);p.add_argument('--urdf',type=Path,required=True)
     p.add_argument('--layout',choices=['URDF','RAPTOR_22','RAPTOR_30'],default='URDF')
@@ -114,7 +127,18 @@ def main(argv=None):
             runtime=Runtime(backend=args.agent_backend,model=args.model,max_cost_usd=args.max_cost_usd,
                             responses=read_json(args.responses) if args.responses else [])
             agent_options=dict(runtime=runtime)
-        if args.command=='rhizome-inspect':
+        if args.command=='vehicles':
+            from sim_harness.vehicles import catalog, resolve
+            profiles = catalog()
+            if args.vehicle and args.backend:
+                vehicle = resolve(args.vehicle,args.backend)
+                result = dict(vehicle=vehicle.definition,binding=vehicle.binding)
+            elif args.vehicle:
+                result = profiles[args.vehicle]
+            else:
+                result = {key: sorted(profile["backends"]) for key,profile in profiles.items()
+                          if not args.backend or args.backend in profile["backends"]}
+        elif args.command=='rhizome-inspect':
             from .rhizome_install import inspect_install
             from .rhizome_task import Task
             from .contracts import write_json
@@ -122,10 +146,23 @@ def main(argv=None):
             task=Task(install['root'],args.task,config_dir=args.config_dir).snapshot()
             result=dict(install=install,**task)
             if args.output:write_json(args.output,result)
+        elif args.command=='rhizome-bridge':
+            from .contracts import write_json
+            from .rhizome_hardware import export_bridge
+            config=read_json(args.launch)
+            result=export_bridge(config,read_json(Path(config['scene'])/'robot_profile.json'))
+            write_json(args.output,result)
         elif args.command=='agriculture':
             from .agriculture import generate,compile_bundle
-            if args.agriculture_command=='generate':
-                result=generate(args.config,args.inicio_root,args.blender,args.output,timeout=args.timeout)
+            rig = None
+            if getattr(args,'rig',None):
+                from sim_harness.camera_rig import CameraRig
+                rig = CameraRig.from_dict(read_json(args.rig))
+            if args.agriculture_command=='embodiments':
+                from .embodiments import factories
+                result={'embodiments':sorted(factories())}
+            elif args.agriculture_command=='generate':
+                result=generate(args.config,args.inicio_root,args.blender,args.output,timeout=args.timeout,engine=args.engine,rig=rig,embodiment=args.embodiment)
             elif args.agriculture_command=='weeding-scene':
                 from .weeding import controlled_scene
                 result=controlled_scene(args.scene,args.config,args.output)
@@ -133,7 +170,7 @@ def main(argv=None):
                 from .gen3 import replace_robot
                 result=replace_robot(args.scene,args.urdf,args.output,layout=args.layout,
                                      inicio_root=args.inicio_root,mesh_faces=args.mesh_faces,payloads=args.payloads)
-            else:result=compile_bundle(args.bundle,args.output)
+            else:result=compile_bundle(args.bundle,args.output,engine=args.engine,rig=rig,embodiment=args.embodiment)
         elif args.command=='asset-index':
             from .asset_catalog import index_sources
             result=index_sources(sources=read_json(args.sources) if args.sources else None)

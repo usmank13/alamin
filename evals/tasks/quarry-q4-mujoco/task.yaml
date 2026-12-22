@@ -1,0 +1,21 @@
+id: quarry-q4-mujoco
+family: quarry
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Stockpile survey (offroad suite Q4). The rover drives once round the middle of three stockpiles about three metres from its foot, returns to the start and reports the pile's centre and width. Scored on the loop, the stand-off kept, and the two measurements.
+sim:
+  entry: agent_evals.tasks.site:QuarryRover
+  ready_s: 60
+  params:
+    task: Q4
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 900, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Centre error, m": primary.center_error_m
+  "Width error, %": primary.width_error_percent
+  "Share of lap in the stand-off band": within_standoff_fraction

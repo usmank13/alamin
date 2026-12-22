@@ -114,3 +114,27 @@ def test_stretch_drive_lift_extend_and_turn():
     assert np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()
     assert not any(w.number for w in data.warning)
     assert data.time == pytest.approx(10)
+
+
+def test_nested_model_assets_roundtrip(tmp_path):
+    arm = tmp_path / "arm"
+    arm.mkdir()
+    obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+    (arm / "link.obj").write_text(obj)
+    (arm / "arm.xml").write_text("""<mujoco>
+      <asset><mesh name="part" file="link.obj"/></asset>
+      <worldbody><body name="base"><geom type="mesh" mesh="part"/></body></worldbody>
+    </mujoco>""")
+    scene = tmp_path / "scene.xml"
+    scene.write_text("""<mujoco>
+      <asset><model name="arm" file="arm/arm.xml"/></asset>
+      <worldbody><attach model="arm" body="base" prefix="left_"/></worldbody>
+    </mujoco>""")
+    # A similarly named file outside the child must not silently replace its mesh.
+    (tmp_path / "link.obj").write_text(obj.replace("v 1 0 0", "v 2 0 0"))
+    original = mujoco.MjModel.from_xml_path(str(scene))
+    spec, _, data = compose_scene(scene)
+    bundle = tmp_path / "arm.mjz"
+    export_mujoco(spec, data, bundle)
+    restored, _ = load_scene(bundle)
+    np.testing.assert_array_equal(original.mesh_vert, restored.mesh_vert)

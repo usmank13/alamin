@@ -1,0 +1,34 @@
+id: haul-profile-coarse
+family: haul
+tier: 1
+backend: isaac
+embodiment: rivera_adt
+status: scaffold
+description: >
+  Profiling copy of haul-profile-noarchive on the eval material profile: the soil
+  and rocks are stepped only while loading, tipping and settling (the soil every
+  16 ms), and ride rigidly with the bed in transit. Used to measure the
+  simulator's speed and to compare its pass checks with the full-physics run.
+sim:
+  entry: agent_evals.tasks.haul:Haul
+  ready_s: 900
+  params:
+    scene: runs/excavator-bench-scene                  # relative to the station
+    mission_dir: evals/legacy_missions/soil-dispatch   # the repo's copy of the simulator
+    vehicle: rivera_adt
+    profile: true
+    archive: false
+    physics:                                           # docs/eval_config_overrides.md, "Dump truck"
+      sleep: true
+      settle_s: 3.0
+      coupling_stride: 2
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {sim_time_s: 600, tool_calls: 80, wall_s: 3600, max_turns: 120}
+node:
+  skill: haul-spot
+  prompt: >
+    Use inspect_truck for RGB and instruments. Inspect rear before reversing. After the
+    road checkpoint use plan_maneuver. Execute shape and stage in order and reassess at
+    the actual stopping pose. Use run_skill haul-spot immediately before raising and
+    inspect the bed after discharge.
+  skill_keep: {haul-spot: [edges_m]}

@@ -376,6 +376,46 @@ class Runtime:
         self.goals = self.p.WaypointsMsg(dict(waypoints=[
             dict(point=dict(x=u, y=v, frame='odom'), dir=direction, type='NORMAL') for u, v in points]))
 
+    def set_optical_mount(self,msg):
+        if not self.arm or msg['camera'] != self.config['shadow_arm']['camera']:
+            raise ValueError('Camera must belong to this physical payload')
+        xyz = msg['position_m']
+        qw,qx,qy,qz = msg['quaternion_wxyz']
+        self.optical_frame = 'optical_' + msg['camera']
+        self.graph.update(self.p.CoordinateFrame(dict(
+            header=dict(topic='/frames/' + self.optical_frame, timestamp=timestamp(0)),
+            origin=dict(x=xyz[0], y=xyz[1], z=xyz[2], qw=qw, qx=qx, qy=qy, qz=qz, frame='robot'))))
+        if 'intrinsics' in msg:
+            self.arm.set_camera_intrinsics(**msg['intrinsics'],camera_frame=self.optical_frame)
+        def basis(frame):
+            result = []
+            for x,y,z in ((0,0,0),(1,0,0),(0,1,0),(0,0,1)):
+                point = self.graph(self.p.Point(dict(x=x,y=y,z=z,frame=frame)), 'robot')
+                result.append([point.x,point.y,point.z])
+            return result
+        probes=[]
+        for yaw,pitch in msg.get('motor_angle_probes',[]):
+            self.arm.arm.set_commanded_angles(yaw,pitch)
+            xy=self.arm.arm.get_commanded_arm_state().blade_position
+            probes.append([xy.x,xy.y])
+        self.arm.arm.set_commanded_angles(0.,0.)
+        return dict(camera_basis=basis(self.optical_frame), arm_basis=basis('arm_shadow'),blade_xy=probes)
+
+    def observe_optical(self,msg):
+        if msg['camera'] != self.config['shadow_arm']['camera']:
+            raise ValueError('Misrouted optical capture')
+        for detection in msg['detections']:
+            source = detection['keypoint']['kp']
+            if source['frame'] != self.optical_frame:
+                raise ValueError('Unexpected detector reference frame')
+            resolved = self.graph(self.p.Point(source), 'odom')
+            point = dict(x=resolved.x,y=resolved.y,z=resolved.z,frame='odom')
+            detection['keypoint']['kp'] = point
+            detection['rect']['center'] = point
+        result = self.observe(msg)
+        result['transformed_roots'] = [d['keypoint']['kp'] for d in msg['detections']]
+        return result
+
     def observe(self,msg,inf=None,frames=()):
         from pyzome import tracker
         camera=msg['camera']
@@ -462,6 +502,8 @@ def main():
             if msg['op']=='init':
                 runtime=Runtime(msg['config'],msg['output']);result=runtime.info
             elif msg['op']=='step':result=runtime.step(msg)
+            elif msg['op']=='set_optical_mount':result=runtime.set_optical_mount(msg)
+            elif msg['op']=='observe_optical':result=runtime.observe_optical(msg)
             elif msg['op']=='observe':result=runtime.observe(msg)
             elif msg['op']=='infer':result=runtime.infer(msg)
             elif msg['op']=='nav_infer':result=runtime.nav_infer(msg)

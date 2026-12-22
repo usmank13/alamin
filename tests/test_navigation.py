@@ -36,6 +36,21 @@ def test_nav_camera_axes_and_intrinsics_are_separate_from_crop_capture():
         assert (rig[name]['width'],rig[name]['height'])==(640,480)
 
 
+def test_navigation_reuses_registered_camera_mount():
+    spec = mujoco.MjSpec()
+    body = spec.worldbody.add_body(name='chassis')
+    body.add_camera(name='nav_front')
+    camera = dict(position_m=[.6, .1, .2], quaternion_wxyz=[1,0,0,0],
+                  optics=dict(lens_mm=3.25, sensor_width_mm=6.4))
+    profile = dict(cameras={'nav_front':camera},root_ground_height_m=.9)
+    rig = add_cameras(spec, profile, dict(cameras=['front']))
+    model = spec.compile()
+    assert model.ncam == 1
+    assert np.allclose(model.camera('nav_front').pos,camera['position_m'])
+    assert np.allclose(model.camera('nav_front').quat,camera['quaternion_wxyz'])
+    assert rig['cameras']['nav_front']['optics']['lens_mm'] == 325
+
+
 def test_nav_config_has_no_required_route_and_rejects_bad_options():
     base=dict(root='/tmp/rhizome',nav_model=dict(package='/tmp/package'))
     assert validate_config(base)['waypoints']==[]

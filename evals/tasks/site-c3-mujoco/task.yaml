@@ -1,0 +1,20 @@
+id: site-c3-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Dead end on a construction yard (offroad suite C3). The direct way to the truck runs into a blocked pocket; the rover has to back out, find the way round and stop by the truck.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C3
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 720, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Dead-end entries (1 expected)": pocket_entries
+  "Metres reversed": distance_reversed_m

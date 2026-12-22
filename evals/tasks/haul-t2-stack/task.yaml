@@ -1,0 +1,49 @@
+id: haul-t2-stack
+family: haul
+tier: 2
+backend: isaac
+embodiment: rivera_adt
+status: v1
+description: >
+  haul-t2 with the truck on the Rhizome stack, as a retrofit would run it: nav_model's
+  obstacle grid from four nav cameras low on the truck (the large-machine nav package),
+  drive_control's hold, waypoints followed by the truck's own driver in local_control's
+  place, a position fix with noise for /odom, the agent on the stack's bus, and the wall
+  clock. Same site, dispatch, material profile and pass rule as haul-t2; the pad is
+  shifted per seed and found from its paint.
+sim:
+  entry: agent_evals.tasks.haul_isaac:HaulStack
+  ready_s: 900
+  params:
+    scene: runs/excavator-bench-scene
+    mission_dir: evals/legacy_missions/soil-dispatch   # the repo's copy of the simulator
+    vehicle: rivera_adt
+    locate_pad: true
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl_large   # evals/nav_package_large.yaml
+    physics: {sleep: true, settle_s: 3.0, coupling_stride: 2}
+    positioning: simulated
+    # The transit profile's renderer for the continuous camera feed, and nav_model on GPU 1.
+    isaac:
+      render:
+        app: {renderer: MinimalRendering, minimal_shading_mode: 2}
+        settings: {/rtx/sceneDb/ambientLightIntensity: 0.35}
+      node_cuda_devices: {nav_model: 1}
+    # nav_model's camera frame age limit. The robot's is 0.25 s; the truck's cameras run at
+    # 8 frames a second while it may travel and at 4 while its material is stepped (it
+    # stands still then), so that the loader and the hoist do not take a quarter of an hour.
+    nav_frame_stale_sec: 0.6
+    wall_limit_s: 3600
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {wall_s: 3600, tool_calls: 160, max_turns: 200}
+node:
+  embodiment: machine
+  skill: haul-spot
+  prompt: >
+    Use inspect_truck for the cameras and instruments. Survey the pad paint before
+    planning; plan_maneuver needs the pad's sides. Drive its shape and stage waypoints in
+    order and reassess at the actual stopping pose. Use run_skill haul-spot immediately
+    before raising and inspect the bed after discharge.
+  skill_keep: {haul-spot: [edges_m]}
+measures:
+  "Metres travelled": travel_m
+  "Share of the load on the pad": on_pad_fraction

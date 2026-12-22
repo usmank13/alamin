@@ -1,0 +1,30 @@
+id: site-c3
+family: site
+tier: 2
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  Dead end on a construction yard (offroad suite C3) on the Gen 3 stack in Isaac Sim. The direct way to
+  the truck runs into a blocked pocket between containers; the rover has to get out, find the way round
+  and pull up by the truck. Obstacles are sensed only by nav_model's grid and held by drive_control;
+  position is the stack's odometry. Scored from the simulator's chassis pose.
+sim:
+  entry: agent_evals.tasks.site_isaac:SiteYard
+  ready_s: 60
+  params:
+    task: C3
+    field: runs/gen3-weeding-field       # robot profile and the weeding bundle the stack expects
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    stack: rover_stack.yaml              # evals/rover_stack.yaml: PhysX, simulator profile, drive_control, grid hold
+    nav_model_drive: true                # nav_model as in the other rover tasks: seen map, NAV_MODEL source
+    time_limit_s: 1800                   # wall clock, the model's thinking included
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {wall_s: 1800}
+node:
+  embodiment: rover
+measures:
+  "Dead-end entries (1 expected)": pocket_entries
+  "Metres reversed": distance_reversed_m
+  "Contacts": contacts

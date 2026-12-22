@@ -12,7 +12,6 @@ import selectors
 import socket
 import time
 
-import mujoco
 import numpy as np
 
 
@@ -28,8 +27,7 @@ class MotorBinding:
 @dataclass
 class _Motor:
     binding: MotorBinding
-    dof: int
-    qpos: int
+    index: int
     config: dict | None = None
     params: dict | None = None
     reference: dict | None = None
@@ -53,17 +51,96 @@ def _fields(value, names):
     return {k: _number(v) if k != 'mode' else v for k, v in value.items()}
 
 
-class MujocoMotors:
-    """Ideal motor electronics around measured physics, with a command watchdog.
+class MujocoJoints:
+    def __init__(self, model, data):
+        self.model = model
+        self.data = data
+        self.timestep = model.opt.timestep
 
-    This models output-shaft controllers, not electrical/thermal dynamics or
-    manufacturer firmware. Trapezoid trajectories and hardware provisioning are
-    unsupported and fail explicitly. Existing servos on bound joints are disabled.
-    """
-    def __init__(self, model, data, bindings, *, watchdog_s=0.25, clock=time.monotonic):
+    def index(self, name):
+        import mujoco
+        joint = self.model.joint(name)
+        if joint.type[0] != mujoco.mjtJoint.mjJNT_HINGE:
+            raise ValueError('Motor bindings require hinge joints')
+        return joint.id
+
+    def enable_effort(self, index):
+        import mujoco
+        model = self.model
+        for aid in range(model.nu):
+            if (model.actuator_trntype[aid] == mujoco.mjtTrn.mjTRN_JOINT
+                    and model.actuator_trnid[aid, 0] == index):
+                model.actuator_gainprm[aid] = 0
+                model.actuator_biasprm[aid] = 0
+        self.set_effort(index, 0.)
+
+    def position(self, index):
+        return float(self.data.qpos[self.model.jnt_qposadr[index]])
+
+    def velocity(self, index):
+        return float(self.data.qvel[self.model.jnt_dofadr[index]])
+
+    def effort(self, index):
+        return float(self.data.qfrc_applied[self.model.jnt_dofadr[index]])
+
+    def set_effort(self, index, value):
+        self.data.qfrc_applied[self.model.jnt_dofadr[index]] = value
+
+
+class IsaacJoints:
+    """Output-shaft radians and commanded Nm on an initialized SingleArticulation."""
+
+    def __init__(self, articulation, timestep, joint_names=None):
+        self.articulation = articulation
+        self.timestep = _number(timestep)
+        if self.timestep <= 0:
+            raise ValueError('Physics timestep must be positive')
+        self.names = joint_names or {}
+        self.efforts = {}
+
+    def index(self, name):
+        dof_name = self.names.get(name, name)
+        index = self.articulation.get_dof_index(dof_name)
+        from omni.physics.tensors import DofType
+        if hasattr(self.articulation, "view"):
+            if self.articulation.view.dof_types[index] != DofType.Rotation:
+                raise ValueError("Motor bindings require revolute joints")
+            return index
+        # SingleArticulation's legacy dof_properties broadcasts the first DOF
+        # type. Query the underlying tensor articulation by joint name instead.
+        kind, = self.articulation._articulation_view.get_dof_types([dof_name])
+        if kind != DofType.Rotation:
+            raise ValueError('Motor bindings require revolute joints')
+        return index
+
+    def enable_effort(self, index):
+        if hasattr(self.articulation, 'view'):
+            self.articulation.view.set_dof_gains(0., 0., dof_indices=[index])
+        else:
+            self.articulation.get_articulation_controller().switch_dof_control_mode(index, 'effort')
+        self.set_effort(index, 0.)
+
+    def position(self, index):
+        return float(self.articulation.get_joint_positions(joint_indices=[index])[0])
+
+    def velocity(self, index):
+        return float(self.articulation.get_joint_velocities(joint_indices=[index])[0])
+
+    def effort(self, index):
+        return self.efforts[index]
+
+    def set_effort(self, index, value):
+        self.articulation.set_joint_efforts(np.array([value], dtype=np.float32), joint_indices=[index])
+        self.efforts[index] = value
+
+
+class ExternalMotors:
+    """Shared motor electronics, output-shaft controls and watchdog."""
+
+    def __init__(self, joints, bindings, *, watchdog_s=0.25, clock=time.monotonic):
         if _number(watchdog_s) <= 0:
             raise ValueError('watchdog_s must be positive')
-        self.model, self.data = model, data
+        self.joints = joints
         self.watchdog_s, self.clock = watchdog_s, clock
         self.motors = {}
         for key, binding in bindings.items():
@@ -72,27 +149,18 @@ class MujocoMotors:
                 raise ValueError('Bindings need nonnegative (interface, motor ID) and sign +/-1')
             _number(binding.temperature_c)
             _number(binding.load_offset_rad)
-            joint = model.joint(binding.joint)
-            if model.jnt_type[joint.id] != mujoco.mjtJoint.mjJNT_HINGE:
-                raise ValueError('Motor bindings require hinge joints')
-            dof, qpos = int(joint.dofadr[0]), int(joint.qposadr[0])
-            if any(m.dof == dof for m in self.motors.values()):
+            index = joints.index(binding.joint)
+            if any(m.index == index for m in self.motors.values()):
                 raise ValueError('A joint cannot have multiple motor owners')
-            self.motors[key] = _Motor(binding, dof, qpos, zeroed=binding.encoder_zeroed)
-        for m in self.motors.values():
-            jid = model.joint(m.binding.joint).id
-            for aid in range(model.nu):
-                if (model.actuator_trntype[aid] == mujoco.mjtTrn.mjTRN_JOINT
-                        and model.actuator_trnid[aid, 0] == jid):
-                    model.actuator_gainprm[aid] = 0
-                    model.actuator_biasprm[aid] = 0
-            data.qfrc_applied[m.dof] = 0
+            self.motors[key] = _Motor(binding, index, zeroed=binding.encoder_zeroed)
+        for motor in self.motors.values():
+            joints.enable_effort(motor.index)
 
     def stop(self, keys, error=1):
         for key in keys:
             m = self.motors[key]
             m.enabled, m.reference, m.error = False, None, error
-            self.data.qfrc_applied[m.dof] = 0
+            self.joints.set_effort(m.index, 0.)
 
     def _expire(self, key):
         m = self.motors[key]
@@ -105,10 +173,10 @@ class MujocoMotors:
         m = self.motors[key]
         sign = m.binding.sign
         return dict(error_vec=m.error, temperature=m.binding.temperature_c,
-                    position=sign * float(self.data.qpos[m.qpos]) + m.offset,
-                    load_position=(sign * float(self.data.qpos[m.qpos]) + m.binding.load_offset_rad) % (2 * math.pi),
-                    velocity=sign * float(self.data.qvel[m.dof]),
-                    torque=sign * float(self.data.qfrc_applied[m.dof]))
+                    position=sign * self.joints.position(m.index) + m.offset,
+                    load_position=(sign * self.joints.position(m.index) + m.binding.load_offset_rad) % (2 * math.pi),
+                    velocity=sign * self.joints.velocity(m.index),
+                    torque=sign * self.joints.effort(m.index))
 
     def handle(self, request):
         if type(request.get('version')) is not int or request['version'] != 1:
@@ -149,7 +217,7 @@ class MujocoMotors:
             if any(params[k] < 0 for k in ('kp', 'ki', 'kd', 'max_integrator', 'max_torque')):
                 raise ValueError('Motor gains and limits must be nonnegative')
             m.params, m.reference, m.integral = params, None, 0.0
-            self.data.qfrc_applied[m.dof] = 0
+            self.joints.set_effort(m.index, 0.)
         elif op == 'command':
             ref = _fields(value, ('mode', 'position_ref', 'velocity_ref', 'torque_ref'))
             if m.params is None or ref['mode'] != m.params['mode']:
@@ -162,7 +230,7 @@ class MujocoMotors:
             m.offset -= _number(value)
             m.zeroed = True
         elif op == 'set_absolute_position':
-            m.offset = _number(value) - m.binding.sign * float(self.data.qpos[m.qpos])
+            m.offset = _number(value) - m.binding.sign * self.joints.position(m.index)
         elif op == 'unwind':
             m.integral = 0.0
         else:
@@ -182,7 +250,7 @@ class MujocoMotors:
                     if p['mode'] == 'POSITION':
                         velocity += p['kp'] * (r['position_ref'] - f['position'])
                     error = velocity - f['velocity']
-                    m.integral = float(np.clip(m.integral + p['ki'] * error * self.model.opt.timestep,
+                    m.integral = float(np.clip(m.integral + p['ki'] * error * self.joints.timestep,
                                                -p['max_integrator'], p['max_integrator']))
                     torque = (p['kd'] if p['mode'] == 'POSITION' else p['kp']) * error + m.integral
                 elif p['mode'] == 'IMPEDANCE':
@@ -192,7 +260,12 @@ class MujocoMotors:
                     torque += r['torque_ref']
                 limit = min(p['max_torque'], m.config['max_torque'])
                 torque = float(np.clip(torque, -limit, limit))
-            self.data.qfrc_applied[m.dof] = m.binding.sign * torque
+            self.joints.set_effort(m.index, m.binding.sign * torque)
+
+
+class MujocoMotors(ExternalMotors):
+    def __init__(self, model, data, bindings, **kwargs):
+        super().__init__(MujocoJoints(model, data), bindings, **kwargs)
 
 
 class MotorSocketServer:

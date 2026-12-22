@@ -1,0 +1,76 @@
+id: map-field-t2
+family: mapping
+tier: 2
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  Map a soybean plot (13 rows, 12 lanes) with Rhizome's Auto Record, as an operator
+  does it: the recording is opened with a hand-drawn boundary whose row-end edges are 1 to
+  4 m off (one short of the crop, one past it) and nav_model drives the lanes; at each row
+  end the agent finds the crop's end, closes the row there and sends the rover into its
+  turn, and corrects the boundary once the field is done. The oracle arm is the no-agent
+  baseline. Scored from the recorder's own rows and final boundary after the session ends:
+  lanes matched, row ends, boundary edges, clean rows, coverage, safety.
+sim:
+  entry: agent_evals.tasks.map_record:MapRecord
+  ready_s: 60
+  params:
+    # The weeding plot widened to 13 rows (scripts/build_map_field.py --copy 5): nav_model's
+    # road-turn planner handles every turn from ten lanes up and mis-plans some on seven.
+    scene: runs/gen3-map-field-12/lane-pass.json
+    field: runs/gen3-map-field-12
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    stack: rover_stack.yaml          # the shared Isaac rover stack: physics, profile, drive_control, grid
+    nav_model_drive: true
+    # nav_model's camera frame age limit. The shared stack's 0.25 s (the robot's) withheld
+    # every goal here once the rover reached the first row end: on this eight-row plot the
+    # renderer ran at 0.38 of real time and the freshest frame was 0.55 s old (median;
+    # 0.89 s at the 99th percentile), so nav_model's FRAME_STALE gate never opened for
+    # the turn (runs/mapping/baseline seed 0). 1.2 s is the other Isaac rover tasks' value.
+    nav_frame_stale_sec: 1.2
+    # nav_model's odometry age limit (its own is 0.5 s). A simulator hitch (2.2 s in the
+    # first agent episode, 38 s into a turn) freezes the world with the odometry, so odometry
+    # that old here is a simulator artefact, not a fault the robot would see; past 0.5 s
+    # nav_model crashed on that tick with a turn active.
+    nav_odom_stale_sec: 3.0
+    # Simulator-artefact tolerance, a departure from the robot's values: a simulator stall of
+    # up to this long (seen: 0.6 to 2.3 s) freezes the world with odometry and the arms'
+    # inputs, and dropped the mux three times (PHYSICS_*_INPUTS_STALE on /odom, and
+    # PHYSICS_0_NO_HEALTH). Floors drive_mux's invariant timeouts and the physics/tracker
+    # nodes' input freshness at this value (stack setup; docs/eval_config_overrides.md).
+    sim_hitch_tolerance_s: 3.0
+    # PRIVILEGED SIMULATOR STATE, by the user's request for this test: nav_model's row
+    # detections are the true crop rows projected into its cameras (scene_pipeline.
+    # nav_truth_rows), so the episode tests the agent's row-end hand-offs without
+    # nav_model's row-perception error (in the first agent episode its row following slid
+    # the rover into the wrong lane across 4 m of bare ground after a turn). Its obstacle
+    # head and elevation grid still run on the images. "model" (the default) is the robot.
+    row_detections: ground-truth
+    # No crop perception: crop_ie is replaced by a stand-in and the crop cameras are not
+    # rendered (scene_pipeline.crop_standin). Not a weeding test; cuts the run's load.
+    crop_detections: "off"            # quoted: YAML reads a bare off as false
+    # nav_model's turn_boundary_distance_m (robot: 4.0): how far outside the drawn boundary a
+    # requested turn is still accepted. Unset = the robot's value; uncomment to set it.
+    # nav_turn_boundary_distance_m: 3.0
+    # Auto Record as the robot page starts it (the page's defaults; one line per pass).
+    auto_record: {spacing_m: 0.762, lines_per_pass: 1, sampling_m: 0.5}
+    edge_error_m: [1.0, 4.0]         # how far each opened row-end edge is off the crop end
+    # The side edge where the field ends, drawn this many passes too wide (an operator's
+    # generous outline): the boundary then holds a pass with no crop after the last lane.
+    # Unset = drawn a quarter pitch past the outer row. Uncomment for that case.
+    # side_error_passes: 1.5
+    start: {lane: -3, ahead_m: -1.0} # the outer lane, 0.1 m before the crop starts
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+# 12 rows and 11 turns: a row about 70 s of wall time and a turn about 45 s at 0.6 to 0.9
+# of real time (first agent episode), plus the agent's time at each of 12 row ends;
+# about 1,350 s without the agent, roughly double with it. 7,200 s is about 2.5 times that.
+limits: {wall_s: 7200}
+node:
+  embodiment: rover
+measures:
+  "Lanes matched": lanes_matched
+  "Worst row end error, m": worst_row_end_err_m
+  "Worst edge error, m": worst_edge_err_m
+  "Extra rows": rows_extra

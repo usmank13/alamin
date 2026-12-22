@@ -1,0 +1,39 @@
+id: haul-t2
+family: haul
+tier: 2
+backend: isaac
+embodiment: rivera_adt
+status: v1
+description: >
+  The dump truck dispatch with the receiving pad to be found. The dispatch says
+  only that the pad is a cyan-outlined rectangle with a yellow X on the south side
+  of the road; its position (shifted up to 3 m per seed) and size are not given.
+  The planner and the haul-spot check know only the pad edges the agent has
+  surveyed or estimated. Pickup and parking points are still given.
+sim:
+  entry: agent_evals.tasks.haul:Haul
+  ready_s: 900
+  params:
+    scene: runs/excavator-bench-scene
+    mission_dir: evals/legacy_missions/soil-dispatch   # the repo's copy of the simulator
+    vehicle: rivera_adt
+    locate_pad: true
+    # The eval material profile (docs/eval_config_overrides.md, "Dump truck"): soil and rocks
+    # are stepped only while loading, tipping and settling, the soil every 16 ms.
+    physics:
+      sleep: true
+      settle_s: 3.0
+      coupling_stride: 2
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {sim_time_s: 900, tool_calls: 120, wall_s: 5400, max_turns: 160}
+node:
+  skill: haul-spot
+  prompt: >
+    Use inspect_truck for RGB and instruments. Inspect rear before reversing. Survey
+    the pad paint before planning; plan_maneuver needs the pad's sides. Execute its
+    shape and stage waypoints in order and reassess at the actual stopping pose. Use
+    run_skill haul-spot immediately before raising and inspect the bed after discharge.
+  skill_keep: {haul-spot: [edges_m]}
+measures:
+  "Metres travelled": travel_m
+  "Share of the load on the pad": on_pad_fraction

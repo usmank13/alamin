@@ -1,0 +1,16 @@
+{
+  "envelope": [
+    5.13,
+    8.55,
+    -2.4,
+    1.36
+  ],
+  "sample_size": 180,
+  "calibration_pose": [
+    14.937054922362007,
+    -2.3545711027826304,
+    0.2012804303353449
+  ],
+  "source": "Separate full-load stationary tip, signed offsets in meters from chassis center, longitudinal aft then lateral left",
+  "material": "180 x 5 kg aggregate"
+}

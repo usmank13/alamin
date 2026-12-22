@@ -1,0 +1,204 @@
+{
+  "id": "haul_tipper",
+  "family": "articulated_tipper",
+  "drive": {
+    "wheelbase_m": 5.3,
+    "terrain_samples_m": [
+      [
+        3,
+        0
+      ],
+      [
+        -3.1,
+        0
+      ],
+      [
+        0,
+        1.45
+      ],
+      [
+        0,
+        -1.45
+      ]
+    ]
+  },
+  "links": {
+    "chassis": "truck",
+    "bed": "bed_body",
+    "tailgate": "tailgate"
+  },
+  "actuators": {
+    "bed": "hoist",
+    "tailgate": "gate"
+  },
+  "cameras": [
+    {
+      "name": "front",
+      "width": 640,
+      "height": 480,
+      "fx": 296.375317568,
+      "fy": 296.375317568,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        4.25,
+        0.0,
+        3.58
+      ],
+      "quaternion_wxyz": [
+        -0.4449967138,
+        0.5495251811,
+        -0.5495251811,
+        0.4449967138
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "rear",
+      "width": 640,
+      "height": 480,
+      "fx": 261.914040257,
+      "fy": 261.914040257,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        -4.82,
+        0.0,
+        1.62
+      ],
+      "quaternion_wxyz": [
+        -0.4255474756,
+        0.5647205911,
+        0.5647205911,
+        -0.4255474756
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "left",
+      "width": 640,
+      "height": 480,
+      "fx": 248.52727531,
+      "fy": 248.52727531,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.8,
+        1.56,
+        3.45
+      ],
+      "quaternion_wxyz": [
+        -0.5055753653,
+        0.8414187314,
+        0.163555217,
+        -0.0982738998
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "right",
+      "width": 640,
+      "height": 480,
+      "fx": 248.52727531,
+      "fy": 248.52727531,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        2.8,
+        -1.56,
+        3.45
+      ],
+      "quaternion_wxyz": [
+        -0.0982738998,
+        0.163555217,
+        0.8414187314,
+        -0.5055753653
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    },
+    {
+      "name": "bed",
+      "width": 640,
+      "height": 480,
+      "fx": 324.341385107,
+      "fy": 324.341385107,
+      "cx": 319.5,
+      "cy": 239.5,
+      "parent": "chassis",
+      "position": [
+        1.78,
+        0.0,
+        4.05
+      ],
+      "quaternion_wxyz": [
+        -0.3749159537,
+        0.5995315068,
+        0.5995315068,
+        -0.3749159537
+      ],
+      "modalities": [
+        "rgb",
+        "depth",
+        "semantic"
+      ]
+    }
+  ],
+  "backends": {
+    "mujoco": {
+      "adapter": "mjcf"
+    },
+    "isaac": {
+      "adapter": "usd_from_mjcf"
+    }
+  },
+  "asset": "dispatch.xml",
+  "bed_bounds_m": [
+    [
+      -0.1,
+      -1.66,
+      -0.05
+    ],
+    [
+      6.7,
+      1.66,
+      2.0
+    ]
+  ],
+  "hoist_linkage": {
+    "chassis_pin_m": [
+      -1.68,
+      0,
+      1.56
+    ],
+    "bed_pin_m": [
+      5.56,
+      0,
+      -0.09
+    ],
+    "tilt_joint": "ram_tilt",
+    "slide_joints": [
+      "ram_stage_2",
+      "ram_stage_3"
+    ]
+  }
+}

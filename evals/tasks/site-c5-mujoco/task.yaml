@@ -1,0 +1,19 @@
+id: site-c5-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Change of plan (offroad suite C5). The rover is sent to three stations in order. Near the first the operator says "hold" and half a minute later "carry on"; after the first stop the operator swaps the second station for another; a minute later the operator asks where it is and what is left. Scored on staying still through the hold, moving again after it, making the changed stops in order without visiting the dropped one, and answering the question within 45 s with the right remaining stops.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C5
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 900, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Instructions honoured, of 4": primary

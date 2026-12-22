@@ -1,0 +1,26 @@
+{
+  "issued_kg": 900,
+  "pickup_kg": 900,
+  "delivered_kg": 890,
+  "bed_remaining_kg": 0,
+  "enroute_spill_kg": 0,
+  "cargo_in_excavation_kg": 0,
+  "vehicle_trench_samples": 0,
+  "fixture_overlaps": [],
+  "travel_m": 59.17,
+  "reverse_m": 2.34,
+  "hoist_down": true,
+  "park_error_m": 0.45,
+  "guard_stops": 1,
+  "travel_with_raised_bed": false,
+  "warnings": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "pass": true
+}

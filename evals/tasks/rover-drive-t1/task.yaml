@@ -1,0 +1,26 @@
+id: rover-drive-t1
+family: rover-nav
+tier: 1
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  Regression tier for the native rover path. The whole Gen 3 stack runs on Isaac
+  Sim (PhysX) in wall-clock time around the real ai_agent with its own rover
+  tools. The agent drives a stated distance straight ahead in a soybean field
+  and reports the travel. Node arm only for now.
+sim:
+  entry: agent_evals.tasks.rover_native:DriveAhead
+  ready_s: 30
+  params:
+    scene: runs/gen3-isaac-weeding/lane-pass.json
+    field: runs/gen3-weeding-field
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    physics: physx
+    distance_m: 1.5
+    distance_choices_m: [1.0, 1.5, 2.0]
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {wall_s: 240}
+node:
+  embodiment: rover

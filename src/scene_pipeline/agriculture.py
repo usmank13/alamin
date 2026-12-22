@@ -58,13 +58,11 @@ def load_bundle(root):
         if sha256(checked_path(root, relative)) != expected:
             raise PipelineError('AGRICULTURE_CHECKSUM', relative)
     meshes = [m for i in bundle['instances'] for m in i['meshes']]
-    meshes += bundle['robot']['meshes']
-    meshes += [m for w in bundle['robot']['wheels'] for m in w['meshes']]
+    meshes += bundle.get('robot', {}).get('meshes', [])
+    meshes += [m for w in bundle.get('robot', {}).get('wheels', []) for m in w.get('meshes', [])]
     required = {bundle['terrain']['file'], *(m['file'] for m in meshes)}
     if not required <= files.keys():
         raise PipelineError('AGRICULTURE_CHECKSUM', 'Every referenced asset must have a checksum')
-    if bundle['robot']['type'] != 'RAPTOR_30' or len(bundle['robot']['wheels']) != 4:
-        raise PipelineError('AGRICULTURE_ROBOT', 'Expected four-wheel RAPTOR_30')
     ids = [i['id'] for i in bundle['instances']]
     if len(ids) != len(set(ids)):
         raise PipelineError('AGRICULTURE_ID', 'Duplicate instance identity')
@@ -76,6 +74,10 @@ def mesh_bytes(path):
     with np.load(path, allow_pickle=False) as arrays:
         vertices = np.asarray(arrays['vertices'], dtype='<f4')
         faces = np.asarray(arrays['faces'], dtype='<i4')
+    return encode_mesh(vertices, faces, path)
+
+
+def encode_mesh(vertices, faces, path):
     if (vertices.ndim != 2 or vertices.shape[1] != 3 or len(vertices) < 4
             or not np.isfinite(vertices).all() or faces.ndim != 2 or faces.shape[1] != 3
             or not len(faces) or faces.min() < 0 or faces.max() >= len(vertices)):
@@ -106,7 +108,9 @@ def add_meshes(asset, body, meshes, root, assets, prefix, geom_labels=None, inst
 
 def build_robot(bundle, root, profile=None):
     profile = {**PROFILE, **(profile or {})}
-    robot = bundle['robot']
+    robot = bundle.get('robot', {})
+    if robot.get('type') != 'RAPTOR_30' or len(robot.get('wheels', [])) != 4:
+        raise PipelineError('AGRICULTURE_ROBOT', 'raptor_30 requires its four-wheel Inicio CAD bundle')
     xml = ET.Element('mujoco', model='element_raptor30')
     ET.SubElement(xml, 'compiler', angle='radian')
     asset = ET.SubElement(xml, 'asset'); assets = {}
@@ -261,10 +265,12 @@ def robot_footprint(profile):
     return np.array([[low[0],low[1]], [low[0],high[1]], [high[0],low[1]], [high[0],high[1]]])
 
 
-def compile_bundle(bundle_root, output, *, simulation=None):
+def compile_bundle(bundle_root, output, *, simulation=None, engine="mujoco", rig=None, embodiment=None):
     """Compile an existing bundle; independent of the producer checkout."""
     bundle_root=Path(bundle_root); output=Path(output)
     if output.exists():raise PipelineError('OUTPUT_EXISTS',str(output))
+    if engine not in ('mujoco', 'isaac', 'both'):
+        raise ValueError(f'Unknown simulation engine: {engine}')
     bundle=load_bundle(bundle_root)
     simulation=simulation if simulation is not None else bundle['input_config'].get('simulation',{})
     props=[]
@@ -273,29 +279,78 @@ def compile_bundle(bundle_root, output, *, simulation=None):
         if prop['model'] not in bundle['sha256']:
             raise PipelineError('AGRICULTURE_CHECKSUM','Prop models must be packaged and checksummed')
         props.append({**prop,'model':str(path)})
+    if props and engine != 'mujoco':
+        raise PipelineError('ISAAC_PROPS', 'USD export of supplemental MJZ props is not supported')
     environment,manifest=compile_environment(bundle,bundle_root,props)
-    robot,profile=build_robot(bundle,bundle_root)
+    from .embodiments import assemble
+    selected = embodiment or simulation.get('embodiment') or bundle.get('robot', {}).get('type', 'element_gen3').lower()
+    robot,profile=assemble(selected,bundle,bundle_root)
     bounds=np.asarray(bundle['terrain']['bounds_m'])
     spawn=simulation.get('spawn',{})
     spec,model,data=compose_robot(environment,robot,profile,spawn,bounds)
-    output.mkdir(parents=True)
-    shutil.copytree(bundle_root,output/'bundle')
-    export_mujoco(environment,mujoco.MjData(environment.compile()),output/'environment.mjz')
-    export_mujoco(robot,mujoco.MjData(robot.compile()),output/'robot.mjz')
-    export_mujoco(spec,data,output/'scene.mjz')
-    write_json(output/'robot_profile.json',profile)
-    write_json(output/'manifest.json',manifest)
-    write_json(output/'generation.json',dict(domain='agriculture',spawn=spawn,provenance=bundle['provenance'],
-                                            limitations=bundle['limitations'],robot_dynamics=profile['provenance']))
-    report=dict(passed=True,domain='agriculture',plants=sum(i['category'] in ('crop','weed','grass') for i in bundle['instances']),
-                rows=len(bundle['rows']),cameras=len(profile['cameras']),geoms=model.ngeom,
-                bundle_sha256=sha256(bundle_root/'bundle.json'),output=str(output))
-    write_json(output/'validation.json',report)
-    preview(output,model,data)
+    from dataclasses import asdict
+    from .inicio_rig import bundle_rig, bundle_palette
+    from sim_harness.camera_rig import PinholeProjection
+    use_embodiment_rig = rig is None
+    rig = bundle_rig(profile['cameras']) if use_embodiment_rig else rig
+    camera_names = {c.name: 'element/'+c.name for c in rig.cameras} if use_embodiment_rig else {}
+    if engine in ('both', 'mujoco') and not use_embodiment_rig:
+        previous = data
+        for camera in rig.cameras:
+            existing = spec.camera(camera.name)
+            if existing is not None:
+                spec.delete(existing)
+            if camera.parent is None:
+                mount = spec.worldbody
+            else:
+                mount = spec.body(camera.parent) or spec.body('element/' + camera.parent)
+                if mount is None:
+                    raise ValueError(f'Unknown camera mount: {camera.parent}')
+            projection = PinholeProjection(camera)
+            mount.add_camera(name=camera.name, pos=camera.position, quat=camera.graphics_quaternion,
+                             fovy=np.degrees(2*np.arctan(projection.height/(2*projection.focal))))
+        model = spec.compile()
+        data = mujoco.MjData(model)
+        data.qpos[:], data.ctrl[:] = previous.qpos, previous.ctrl
+        mujoco.mj_forward(model,data)
+    import tempfile
+    destination = output
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix='.inicio-') as work:
+        output = Path(work) / 'scene'
+        output.mkdir()
+        shutil.copytree(bundle_root,output/'bundle')
+        if engine in ("mujoco", "both"):
+            export_mujoco(environment,mujoco.MjData(environment.compile()),output/'environment.mjz')
+            export_mujoco(robot,mujoco.MjData(robot.compile()),output/'robot.mjz')
+            export_mujoco(spec,data,output/'scene.mjz')
+            classes = {name:item['class_id'] for name,item in manifest['geom_labels'].items()}
+            for geom in spec.geoms:
+                if geom.name.startswith('element/'):
+                    classes[geom.name] = 4
+            write_json(output/'mujoco.json',dict(schema_version=1,engine='mujoco',embodiment=selected,stage='scene.mjz',
+                       rig=asdict(rig),camera_names=camera_names,class_ids=classes,profile='agriculture',
+                       palette=bundle_palette(bundle),timestep_s=float(model.opt.timestep)))
+        write_json(output/'robot_profile.json',profile)
+        write_json(output/'manifest.json',manifest)
+        write_json(output/'generation.json',dict(domain='agriculture',embodiment=selected,spawn=spawn,provenance=bundle['provenance'],
+                                                limitations=bundle['limitations'],robot_dynamics=profile['provenance']))
+        report=dict(passed=True,domain='agriculture',plants=sum(i['category'] in ('crop','weed','grass') for i in bundle['instances']),
+                    rows=len(bundle['rows']),cameras=len(rig.cameras),geoms=model.ngeom,
+                    bundle_sha256=sha256(bundle_root/'bundle.json'),output=str(destination))
+        write_json(output/'validation.json',report)
+        if engine in ('mujoco', 'both'):
+            preview(output,model,data)
+        if engine in ('isaac', 'both'):
+            from .inicio_usd import export_field
+            export_field(output,bundle_root,bundle,model,data,profile,rig)
+            report['engine'] = engine
+            write_json(output/'validation.json',report)
+        output.rename(destination)
     return report
 
 
-def generate(config, inicio_root, blender, output, *, timeout=900):
+def generate(config, inicio_root, blender, output, *, timeout=900, engine="mujoco", rig=None, embodiment=None):
     """Run the producer in its Blender environment, then import its bundle."""
     import tempfile
     output=Path(output); config=Path(config).resolve(); inicio_root=Path(inicio_root).resolve()
@@ -326,7 +381,7 @@ def generate(config, inicio_root, blender, output, *, timeout=900):
                 prop['model']=relative
                 bundle['sha256'][relative]=sha256(destination)
             write_json(work/'bundle/bundle.json',bundle)
-            result=compile_bundle(work/'bundle',output,simulation=simulation)
+            result=compile_bundle(work/'bundle',output,simulation=simulation,engine=engine,rig=rig,embodiment=embodiment)
         except subprocess.TimeoutExpired as exc:
             raise PipelineError('INICIO_TIMEOUT',f'Exporter exceeded {timeout}s') from exc
         finally:
@@ -340,16 +395,35 @@ def generate(config, inicio_root, blender, output, *, timeout=900):
 def validate(root):
     """Check stored assets and load the compiled scene without a producer."""
     root=Path(root);bundle=load_bundle(root/'bundle')
+    usd = None
+    if (root/'isaac.json').exists():
+        from .inicio_usd import validate_field
+        usd = validate_field(root)
+        if not (root/'scene.mjz').exists():
+            report = dict(usd,engine='isaac',domain='agriculture',bundle_sha256=sha256(root/'bundle/bundle.json'))
+            write_json(root/'validation.json',report)
+            return report
     from sim_harness.scene import load_scene
     model,data=load_scene(root/'scene.mjz')
     profile=read_json(root/'robot_profile.json')
     rotation=data.body('element/chassis').xmat.reshape(3,3)
-    difference=data.geom('element/front_left_collision').xpos-data.geom('element/front_right_collision').xpos
-    actual_track=abs((rotation.T@difference)[1])
-    valid=bool(np.isfinite(data.qpos).all() and np.isclose(actual_track,profile['track_width_m']))
-    valid &= all(model.camera('element/'+name).id>=0 for name in profile['cameras'])
+    wheels = profile['wheels']
+    actual = []
+    for wheel in wheels:
+        name = 'element/'+wheel['id']
+        collider = mujoco.mj_name2id(model,mujoco.mjtObj.mjOBJ_GEOM,name+'_collision')
+        center = data.geom_xpos[collider] if collider >= 0 else data.body(name).xpos
+        actual.append((rotation.T @ (center-data.body('element/chassis').xpos))[1])
+    actual_track = np.ptp(actual)
+    valid = bool(np.isfinite(data.qpos).all() and np.isclose(actual_track, profile['track_width_m'],atol=.002))
+    config = read_json(root/'mujoco.json') if (root/'mujoco.json').exists() else {}
+    camera_names = config.get('camera_names', {name:'element/'+name for name in profile['cameras']})
+    rig_names = [c['name'] for c in config.get('rig',{}).get('cameras',[])] or list(profile['cameras'])
+    valid &= all(model.camera(camera_names.get(name,name)).id>=0 for name in rig_names)
     report=dict(passed=valid,domain='agriculture',track_width_m=float(actual_track),
-                cameras=len(profile['cameras']),geoms=model.ngeom,bundle_sha256=sha256(root/'bundle/bundle.json'))
+                cameras=len(rig_names),geoms=model.ngeom,bundle_sha256=sha256(root/'bundle/bundle.json'))
+    if usd is not None:
+        report.update(isaac=usd, passed=bool(report['passed'] and usd['passed']))
     if profile.get('arms'):
         report.update(robot_type=profile['robot_type'],arms=len(profile['arms']),
                       suspension_joints=len(profile['suspension']),actuators=model.nu)

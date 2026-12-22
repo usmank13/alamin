@@ -373,7 +373,7 @@ class RhizomeMultiController:
         if self.nav_worker:self.nav_worker.close()
 
 
-def visible_row_geometry(instance_image, instance_ids, manifest):
+def visible_row_geometry(instance_image, instance_ids, manifest, *, near_xy=None):
     """Oracle row identities/lines for visible crops; no canopy polygons.
 
     Each generated row remains an independent boundary. A root-only oracle
@@ -404,10 +404,18 @@ def visible_row_geometry(instance_image, instance_ids, manifest):
             end=point(anchor+np.array([*direction,0])*along.max()),
             established=True,supported=True,height_valid=True,clipped=False,
             residual_m=0.,score=1.,age_m=0.,age_s=0.))
-    if len(rows)>4:
-        raise PipelineError('ORACLE_ROWS','Visible crop rows exceed the native four-row geometry capacity')
+    overflow=len(rows)>4
+    if overflow:
+        if near_xy is None:
+            raise PipelineError('ORACLE_ROWS','Visible crop rows exceed the native four-row geometry capacity')
+        def segment_distance(row):
+            begin=np.array([row['begin']['x'],row['begin']['y']])
+            delta=np.array([row['end']['x'],row['end']['y']])-begin
+            u=np.clip(np.dot(near_xy-begin,delta)/max(np.dot(delta,delta),1e-12),0.,1.)
+            return np.linalg.norm(near_xy-begin-u*delta)
+        rows=sorted(rows,key=segment_distance)[:4]
     return dict(present=True,row_epoch=1,rows=rows,polygons=[],low_overflow=False,
-                high_overflow=False,row_overflow=False,canopy_top_valid=False)
+                high_overflow=False,row_overflow=overflow,canopy_top_valid=False)
 
 
 def visible_detections(instance_image, instance_ids, manifest):

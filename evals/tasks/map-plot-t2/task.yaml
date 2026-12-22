@@ -1,0 +1,28 @@
+id: map-plot-t2
+family: mapping
+tier: 2
+backend: isaac
+embodiment: element_gen3
+status: v1
+description: >
+  Map a soybean plot of eight rows, 11 m long, from the ground: the agent explores
+  with the rover's own cameras and driving tools and reports each crop row as a
+  line in odom. Scored by matching the reported rows one to one against the rows
+  the field was generated with (0.2 m lateral, 1 m at each end); extra rows fail.
+  Arms stay parked.
+sim:
+  entry: agent_evals.tasks.rover_native:MapPlot
+  ready_s: 30
+  params:
+    scene: runs/gen3-isaac-weeding/lane-pass.json
+    field: runs/gen3-weeding-field
+    crop_model: runs/gen3-isaac-weeding/model
+    nav_model: ~/nav-rgb-validation/nav_rgb_grid_6shdxzvl
+    stack: rover_stack.yaml   # evals/rover_stack.yaml: PhysX, simulator profile, drive_control, grid hold
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {wall_s: 1800}  # was 3000 at 0.26x real time; passing stock episodes then used 470 to 600 simulated s
+node:
+  embodiment: rover
+measures:
+  "Rows matched": rows_matched
+  "Metres travelled": travel_m

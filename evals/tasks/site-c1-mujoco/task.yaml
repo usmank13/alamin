@@ -1,0 +1,19 @@
+id: site-c1-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Delivery round on a construction yard (offroad suite C1). The rover visits four named stations in the stated order, stops within two metres of each for ten seconds and returns to the start. It has cameras and no map; route length is held to 85-95 m across seeds.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C1
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 1080, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Path driven over reference (1 is direct)": path_ratio

@@ -1,0 +1,154 @@
+# The nav package template for LARGE MACHINES (docs/eval_config_overrides.md, "Dump truck"):
+# ml-aigen-tools aigen/models/octonet/config/edge_post/nav.yaml at 6d5beb1e with the `grid:`
+# block changed where marked "Large machines" and the three cell-count settings beside them
+# rescaled, and `postprocess.min_violation_cells` 2 -> 1. Nothing else differs. Built with tools/model/export_nav_package.py --template.
+# OctoNetNav deployment package config (variant: full | lite | grid | nav). The fused
+# module is forward(image, depth, cond_vector, R_cam_odom, T_cam_odom, R_odom_robot,
+# T_odom_robot, path_xy, speed_mps) -> NavEdgePrediction; see inference.input_order.
+variant: nav
+
+# Nav fields are image-space (normalized + pixels of the model input); the stop fields
+# come from the odom-anchored grid and are in the ROBOT frame, per direction of travel.
+publish_frame: robot
+
+preprocess:
+  # Native D405 resolution; the model is traced at this size. Squash-resize (INTER_AREA)
+  # if a frame differs.
+  width: 640
+  height: 480
+  resize: area
+  color: rgb
+  scale: 1/255
+  # `none`: /255 RGB straight into the model. `inside`: ImageNet normalization is folded
+  # into model.ts (LeWM-initialized models); the consumer feeds /255 RGB either way.
+  normalize: none
+  # Raw GRAY16 / depth_norm (0.1 mm units). Values may exceed 1 on live inputs.
+  # The core keeps its training scale; the grid accepts returns through max_range_m.
+  depth_norm: 25500
+
+inference:
+  torch_num_threads: 2
+  # image [B,3,H,W] f32 RGB in [0,1]; depth [B,1,H,W] f32 (raw / depth_norm); cond_vector
+  # [B, arrangement_dim] one-hot row arrangement; R_cam_odom [B,3,3] / T_cam_odom [B,3]
+  # camera -> odom at each frame's capture time (one per camera, the grid is shared);
+  # R_odom_robot [3,3] / T_odom_robot [3] odom -> robot now; path_xy [8,2] planned path in
+  # the robot frame from the robot (zeros = straight ahead); speed_mps [1].
+  # The grid is stateful: call once per frame pair, in time order; reset() clears it.
+  input_order: [image, depth, cond_vector, R_cam_odom, T_cam_odom, R_odom_robot, T_odom_robot, path_xy, speed_mps]
+  core_input_order: [image, depth, cond_vector]
+  # Re-stamped from code by variants/nav/package.py.
+  output_order: [vp_uv, vp_px, vp_sigma, row_pts, row_vis_prob, row_visible, row_mask,
+                 obstacle_prob, obstacle_detected, obstacle_map,
+                 stop, clearance_m, nearest_xyz, violations]
+  # Re-stamped from code (edge/package.py gates on them); edits here have no effect.
+  conditioning: arrangement
+  arrangement_dim: 4
+  # Documentation only: index 0 unknown (no slot masking), 1 one row, 2 two, 3 three.
+  arrangement_vector: one_hot_unknown_1_2_3
+  # Deployment batch: front + rear in one call. Any B works.
+  batch: 2
+
+# BUILD INPUTS of the obstacle grid: baked into model.ts at construction, no setters. The
+# shipped config.yml records what was built, re-stamped from the postprocessor.
+grid:
+  # Depth is deprojected at 1/deproject_scale: 80 x 60 rays at 640 x 480.
+  deproject_scale: 8
+  # Large machines: as far as the depth stream reaches (GRAY16 in 0.1 mm units: 6.55 m).
+  max_range_m: 6.5
+  # Half the window minus the 0.8 m reanchor hysteresis covers a centre-ray hit
+  # 5 m ahead of either camera (mounted 0.41 m from the robot origin).
+  # Large machines: twice the window on the same 256 x 256 cells.
+  window_m: 25.6
+  voxel_xy_m: 0.10
+  voxel_z_m: 0.025
+  # 0.5 m below the anchored ground (holes), 1.5 m above (obstacles).
+  z_range_m: 2.0
+  # 0.8 m of hysteresis, as at 0.05 m cells.
+  reanchor_voxels: 8
+  # Per-column cap on observations (hits + free-space samples): the grid's only
+  # forgetting. Past it, sum and count rescale together, so a stale hit whose rays now
+  # end on sky still drops below min_observations. Higher = longer memory.
+  # A 0.10 m column takes four times the rays of a 0.05 m one: the same memory in time.
+  coverage_cap_pts: 400
+  # Count-only samples along each valid ray at these fractions of the hit distance; they
+  # carve occupancy out of voxels rays pass through.
+  free_space_samples: 16
+  free_space_span: [0.25, 0.9]
+  # 0.10 m, as two 0.05 m cells.
+  ground_fill_radius_cells: 1
+  # Weight (in cells) of the "flat under the robot" prior in the ground-plane fit.
+  # The same ground area as 50 cells of 0.05 m.
+  plane_prior_weight: 12
+  # Speckle rejection: a return counts only if min_consistent_neighbors of its 4 ray
+  # neighbours agree within depth_consistency_tol (relative).
+  depth_consistency_tol: 0.15
+  min_consistent_neighbors: 2
+
+# Applied at load time by calling set_<key>_ on the model: FLAT, setter-named.
+postprocess:
+  # Row visibility probability at or above which row_visible is true.
+  row_vis_threshold: 0.5
+  # Supervised obstacle head: probability at or above which obstacle_detected is true.
+  # Above 1.0 = OFF (sigmoid saturates to exactly 1.0 at large logits, so 1.0 alone could
+  # still fire): the head is not deployable until the obstacle corpus supports it, so the
+  # shipped package stops on the grid alone. Lower it per robot once it is.
+  obstacle_threshold: 1.01
+  # Depth below this (m) is not a measurement: near-lens noise and the robot's own parts
+  # (within ~0.4 m of the lenses); real ground starts ~0.7 m out.
+  min_depth_m: 0.5
+  # Returns higher than this above the ground contact cannot touch the robot.
+  max_height_m: 1.5
+  # The robot's own body in the ROBOT frame [x_half, y_half, z_top above the ground
+  # contact]; returns inside it are the robot seeing itself (e.g. the rear structure in
+  # the rear camera). Wider than the footprint; the band between is a camera blind zone.
+  self_exclusion_m: [0.9, 1.05, 1.5]
+  # Footprint zones [y_min, y_max, clearance_m] in the robot frame (y left), gen 3.0 URDF
+  # geometry; gen 2.x consumers set them from dimensions.yml. Belly (|y| < 0.60): 0.40 m
+  # with the arm J2 stowed. Wheel tracks (centres +-0.82, tyre 0.10 + 3 cm margin) and
+  # side assemblies (0.60 < |y| < 0.96): 0.25 m, above the physical 0.12-0.13 m, because
+  # geometry cannot tell a 15 cm weed from a 15 cm rock. Vegetation contact at that height
+  # is tolerated; a 13-25 cm solid object in a wheel track is the accepted miss.
+  zones:
+    - [-0.96, -0.60, 0.25]
+    - [-0.90, -0.74, 0.25]
+    - [-0.60, 0.60, 0.40]
+    - [0.74, 0.90, 0.25]
+    - [0.60, 0.96, 0.25]
+  # Half the footprint length (body 0.58 + wheels to 0.61).
+  body_half_length_m: 0.61
+  # Robot-frame z of the ground contact: the prior of the ground-plane fit (odom is
+  # planar, so the ground under the wheels has a known z).
+  robot_ground_z_m: -0.90
+  # Measured ground this far below the local plane inside the envelope is a hole and
+  # stops the robot. Headland ruts read 10-15 cm deep, hence 0.25 (about a wheel radius).
+  hole_depth_max_m: 0.25
+  # Stopping distance d = v^2 / (2 decel) + v * latency + margin, capped; the footprint is
+  # swept body_half_length_m + d ahead. decel = drive_control's max_lin_dec. The margin
+  # keeps the sweep inside ground the front camera can see (nearest ~1.1 m ahead); at
+  # 1.5 m/s the reach is 2.3 m, inside the D405 range.
+  decel_mps2: 5.0
+  latency_s: 0.3
+  stop_margin_m: 1.0
+  stop_distance_max_m: 2.4
+  # Solidity: a voxel is occupied at hits / observations >= occupancy_min after
+  # min_observations (free-space samples lower occupancy, so a porous canopy or a person
+  # who walked away clears). layer_fill_min: occupied 10 cm bands between the plane and
+  # the column top over the span; 0 = off, since an overhang has air underneath.
+  occupancy_min: 0.6
+  min_observations: 3
+  layer_fill_min: 0.0
+  # Large machines: one violating cell. A cell is 10 x 10 cm here, twice the area the two
+  # 5 x 5 cm cells of the standard package asked for; two would let a 10 cm post through.
+  min_violation_cells: 1
+
+# Informational. max_rows and row_slots are re-stamped from the model and the manifest at
+# export; the rest documents the contract for the off-repo consumer.
+nav:
+  max_rows: 3
+  # slot i <-> robot-relative offset i - max_rows // 2 (left, center, right)
+  row_slots: [left, center, right]
+  row_point_order: [near, far]
+  vp_convention: normalized image coords, origin top-left
+  # stop[0] forward along path_xy / stop[1] reverse: the geometric decision;
+  # obstacle_detected: the semantic channel per camera, through the consumer's hysteresis.
+  stop_rule: stop[direction] or obstacle_detected[camera facing direction]

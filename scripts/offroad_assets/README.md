@@ -1,0 +1,11 @@
+# Construction yard geometry
+
+The 6 KB mesh archive contains metre-scale triangles from Aigen’s procedural src/site/site_assets.py, on ml-aigen-inicio branch feature/construction-site-sim at db05fd93e5f61f7dbaf69116bbc6f88cc1800908. It contains the dump truck, dozer, container, jersey barrier, delineator cone and rock. The construction scenarios use the first five. Each mesh uses the right-handed, Z-up frame. Run `python make_proxies.py /path/to/pinned/inicio site_proxies.npz` to regenerate the triangles, with SITE_ASSET_LIB unset.
+
+The Alamin builder scales the truck to a yard tipper, adds a bucket to the machine proxy, dresses containers, and builds the cabin, fuel barrels, generator, skip, toilet and pallet layers with native geoms. The compact yard and drivable lanes follow the C1–C5 work orders. Its native terrain differs from Inicio's 200 m earthmoving site. Optional Objaverse library meshes and its haul-truck camera tracks are separate assets.
+
+## Acceptance
+
+Build a scene with `scripts/offroad_suite.py build C2 OUT --seed 1`. Run `scripts/offroad_site_pilot.py OUT RUN --render-visibility` for a measured wheel-driven route with ground-truth segmentation coverage at 4 s intervals during exploration. C3 also accepts --exercise-pocket to enter the blocked spur, reverse, and take the alternate route. Use `scripts/offroad_suite.py score OUT RUN` on the measured trajectory. The pilot uses surveyed waypoints and known report answers to establish physical solvability. The SDK agent experiments use the mission, agent tools and the rover sensors.
+
+The C2 shortest-route metric uses a 0.5 m grid inflated by the rover's half width. A C4 station scores three procedural steps for order, simultaneous stopped range/heading, and answer. Keeping clear of the strip and returning with a final report add two more, giving the design's stated total of fourteen. A blocked-station report substitutes for its approach and answer. The site builder uses silhouette-level geometry. The Gen3 portability rover and contact parameters are uncalibrated. C3 measures reversing and pocket entries independently of whether another maneuver might fit a particular chassis. Yard-area coverage and operator-help intent are not inferred from text.

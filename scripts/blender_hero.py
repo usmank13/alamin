@@ -101,10 +101,12 @@ def main():
     ap.add_argument('--frames', type=int, nargs=2)
     ap.add_argument('--samples', type=int, default=16)
     ap.add_argument('--fast', action='store_true', help='no ray-traced reflections')
+    ap.add_argument('--exterior-only', action='store_true')
+    ap.add_argument('--surround', action='store_true', help='render the four extra forestry cameras')
     args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:])
     root = args.root
     scene_json = json.loads((root / 'scene.json').read_text())
-    arrays, track = np.load(root / 'arrays.npz'), np.load(root / 'track.npz')
+    arrays, track = np.load(root / 'arrays.npz'), dict(np.load(root / 'track.npz'))
     bodies = scene_json['bodies']
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -216,11 +218,45 @@ def main():
     (root / 'frames').mkdir(exist_ok=True)
     (root / 'nav').mkdir(exist_ok=True)
 
+    indices = root / 'selected.json'
+    selected = set(json.loads(indices.read_text())) if indices.exists() else None
     first, last = args.frames or (0, len(track['poses']))
+    if args.surround:
+        names = list(track['camera_names'])
+        for name in names:
+            (root / name).mkdir(exist_ok=True)
+        jobs = [(n, k) for n in range(first, min(last, len(track['poses'])))
+                if selected is None or n in selected for k in range(len(names))
+                if not (root / names[k] / f'{n:06d}.jpg').exists()]
+        if not jobs:
+            return
+        scene.camera = nav
+        scene.render.resolution_x, scene.render.resolution_y = 320, 240
+        scene.render.use_persistent_data = True
+        scene.frame_start, scene.frame_end = 1, len(jobs)
+        scratch = root / f'.surround-{first}-{last}'
+        scratch.mkdir(exist_ok=True)
+        scene.render.filepath = str(scratch / 'frame')
+        def position(scene, *_):
+            n, k = jobs[scene.frame_current - 1]
+            for obj, body, local in moving:
+                state = track['poses'][n, body]
+                obj.matrix_world = pose(state[:3], state[3:]) @ local
+            look = track['camera_poses'][n, k]
+            nav.matrix_world = Matrix((*(tuple(look[3 + 3*r:6 + 3*r]) + (look[r],) for r in range(3)), (0, 0, 0, 1)))
+            nav.data.angle_y = math.radians(float(track['camera_fovy'][k]))
+        def saved(scene, *_):
+            n, k = jobs[scene.frame_current - 1]
+            Path(scene.render.frame_path(frame=scene.frame_current)).replace(root / names[k] / f'{n:06d}.jpg')
+        bpy.app.handlers.frame_change_pre.append(position)
+        bpy.app.handlers.render_write.append(saved)
+        scene.frame_set(1)
+        bpy.ops.render.render(animation=True)
+        return
     for n in range(first, min(last, len(track['poses']))):
-        if (root / 'frames' / f'{n:06d}.jpg').exists():
-            continue  # resume an interrupted render
-        if (root / 'frames' / f'{n:06d}.jpg').exists() and (root / 'nav' / f'{n:06d}.jpg').exists():
+        if selected is not None and n not in selected:
+            continue
+        if (root / 'frames' / f'{n:06d}.jpg').exists() and (args.exterior_only or (root / 'nav' / f'{n:06d}.jpg').exists()):
             continue  # resume an interrupted render
         poses, view = track['poses'][n], track['camera'][n]
         for obj, body, local in moving:
@@ -233,6 +269,10 @@ def main():
         look = track['nav'][n]  # MuJoCo cameras look down -Z with +Y up too
         nav.matrix_world = Matrix((*(tuple(look[3 + 3 * r:6 + 3 * r]) + (look[r],) for r in range(3)), (0, 0, 0, 1)))
         for folder, eye_object, size, hidden in (('frames', camera, scene_json['size'], ghosted), ('nav', nav, scene_json['nav_size'], ())):
+            if (root / folder / f'{n:06d}.jpg').exists():
+                continue
+            if args.exterior_only and folder == 'nav':
+                continue
             for body, objects in props.items():
                 if not bodies[body]['moving']:
                     for obj in objects:

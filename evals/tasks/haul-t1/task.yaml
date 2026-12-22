@@ -1,0 +1,28 @@
+id: haul-t1
+family: haul
+tier: 1
+backend: isaac
+embodiment: rivera_adt
+status: v1
+description: >
+  Regression tier. The existing dump truck dispatch on Isaac Sim (Newton granular
+  soil and rocks): take one excavator scoop, haul past a road checkpoint, reverse
+  onto the marked pad, tip, lower the bed and park. Every coordinate is given.
+  One fixed site; the seed only labels the repeat.
+sim:
+  entry: agent_evals.tasks.haul:Haul
+  ready_s: 900
+  params:
+    scene: runs/excavator-bench-scene          # relative to the station
+    mission_dir: missions/soil-dispatch        # Isaac entry point, still outside the repo
+    vehicle: rivera_adt
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {sim_time_s: 600, tool_calls: 80, wall_s: 3600, max_turns: 120}
+node:
+  skill: haul-spot
+  prompt: >
+    Use inspect_truck for RGB and instruments. Inspect rear before reversing. After the
+    road checkpoint use plan_maneuver. Execute shape and stage in order and reassess at
+    the actual stopping pose. Use run_skill haul-spot immediately before raising and
+    inspect the bed after discharge.
+  skill_keep: {haul-spot: [edges_m]}

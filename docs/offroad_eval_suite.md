@@ -1,6 +1,6 @@
 # Offroad evaluation suite for the agent harness (design)
 
-Status: design on paper. Nothing here is built. No scene, asset or code in either repository was changed to write it.
+This is the original evaluation design. The implementation covers all 13 tasks. See the [run instructions](offroad_eval_usage.md) and [measured validation results](offroad_eval_validation.md).
 
 This document proposes thirteen simulated tasks for comparing variants of the rover's agent harness, across a farm, a construction site and a quarry. It says what each task measures, what it needs from the simulator that does not exist yet, which existing scenes and asset packs could be reused, and which tasks to build first.
 

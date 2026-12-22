@@ -1,0 +1,37 @@
+[
+  {
+    "name": "chassis_0",
+    "body": "chassis",
+    "texture": "Image_0.png"
+  },
+  {
+    "name": "chassis_1",
+    "body": "chassis",
+    "texture": "Image_0.png"
+  },
+  {
+    "name": "tailgate_2",
+    "body": "tailgate",
+    "texture": "Image_2.png"
+  },
+  {
+    "name": "bed_body_2",
+    "body": "bed_body",
+    "texture": "Image_2.png"
+  },
+  {
+    "name": "chassis_3",
+    "body": "chassis",
+    "texture": "Image_0.png"
+  },
+  {
+    "name": "chassis_4",
+    "body": "chassis",
+    "texture": "Image_4.png"
+  },
+  {
+    "name": "chassis_5",
+    "body": "chassis",
+    "texture": null
+  }
+]

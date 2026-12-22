@@ -1,0 +1,17 @@
+id: courier-t1
+family: scaffold
+tier: 1
+backend: python
+embodiment: point-robot
+status: scaffold
+description: >
+  Framework scaffolding, not part of the reported suite. A point robot on a flat
+  yard finds a crate with a range-limited sensor, carries it to a drop zone and
+  stays out of a marked exclusion zone. Runs in milliseconds with no simulator.
+sim:
+  entry: agent_evals.tasks.courier:Courier
+  ready_s: 20
+seeds: {dev: [0, 1, 2], heldout: [100, 101, 102], practice: [200, 201, 202]}
+limits: {sim_time_s: 900, tool_calls: 60, wall_s: 600, max_turns: 80}
+node:
+  harness_tools: [remember, memory_read, memory_write]

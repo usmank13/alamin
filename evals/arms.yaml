@@ -1,0 +1,9 @@
+# Arms that run the Rhizome node with one harness addition over `stock`
+# (rhizome src/ai_agent/harness.py). `node` and `stock` are the full and stock
+# presets and need no entry here.
+legs: {preset: stock, context: legs}
+site: {preset: stock, memory: site}
+working: {preset: stock, memory: working}
+authored: {preset: stock, graphs: authored}
+graphs: {preset: stock, graphs: generated}
+review: {preset: stock, graphs: generated, review: true}

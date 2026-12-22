@@ -1,0 +1,5 @@
+{
+  "friction": 0.9,
+  "yield_stress_pa": 2500,
+  "bed_friction": 0.95
+}

@@ -1,0 +1,136 @@
+[
+  {
+    "op": "inspect_truck",
+    "args": {
+      "camera": "all"
+    },
+    "time": 0.4000000000000003,
+    "result": "Fresh camera capture"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 0.4000000000000003,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": -19.73,
+      "y_m": 2.73,
+      "gear": "forward"
+    },
+    "time": 5.432000000000004,
+    "result": "Arrived"
+  },
+  {
+    "op": "request_load",
+    "args": {},
+    "time": 14.695999999999268,
+    "result": "Loader radio: one partial load issued"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": -7,
+      "y_m": 0.3,
+      "gear": "forward"
+    },
+    "time": 21.647999999998504,
+    "result": "Arrived"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 21.647999999998504,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 21.647999999998504,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": 10,
+      "y_m": -3.7,
+      "gear": "forward"
+    },
+    "time": 30.559999999997522,
+    "result": "Arrived"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": 19,
+      "y_m": -2.4,
+      "gear": "forward"
+    },
+    "time": 34.127999999998075,
+    "result": "Directional depth stop"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 34.127999999998075,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 34.127999999998075,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "inspect_truck",
+    "args": {
+      "camera": "rear"
+    },
+    "time": 34.127999999998075,
+    "result": "Fresh camera capture"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": 13.81,
+      "y_m": -3.1,
+      "gear": "reverse"
+    },
+    "time": 36.83199999999898,
+    "result": "Arrived"
+  },
+  {
+    "op": "survey_paint",
+    "args": {},
+    "time": 36.83199999999898,
+    "result": "Paint survey complete"
+  },
+  {
+    "op": "set_hoist",
+    "args": {
+      "action": "raise"
+    },
+    "time": 45.83200000000198,
+    "result": "Hoist cycle complete"
+  },
+  {
+    "op": "set_hoist",
+    "args": {
+      "action": "lower"
+    },
+    "time": 51.83200000000399,
+    "result": "Hoist cycle complete"
+  },
+  {
+    "op": "drive_waypoint",
+    "args": {
+      "x_m": 23.95,
+      "y_m": 2.62,
+      "gear": "forward"
+    },
+    "time": 57.848000000005996,
+    "result": "Arrived"
+  }
+]

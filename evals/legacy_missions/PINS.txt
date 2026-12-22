@@ -1,0 +1,12 @@
+Imported 2026-11-27 from ~/construction-sim/missions (previously unversioned), unchanged.
+These are the adapters the eval framework in src/agent_evals is built from; paths inside
+them still point at ~/construction-sim and are not expected to run from this location.
+
+Third-party checkouts left out of the import:
+  robothor/upstream  https://github.com/allenai/robothor-challenge       f3c4f35bc397aff4d5236e269efe3ff41f6d218e
+  multion/upstream   https://github.com/3dlg-hcvc/multion-challenge.git  fdafb919c484f370f981c5a1399d10effd163fe8
+
+Vendored Python packages left out (missions/*/.deps):
+  fetch-reach  gymnasium-robotics 1.4.1, mujoco 3.3.7
+  robothor     ai2thor 5.0.0, Flask, OpenCV
+  minigrid     minigrid 3.0.0

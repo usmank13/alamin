@@ -35,6 +35,8 @@ The runnable controller is in [soccer_adapter.py](examples/soccer_adapter.py).
 
 ## Agricultural simulation and Rhizome
 
+[Parallel MuJoCo and Isaac Sim backends](docs/parallel_sim.md) covers Inicio field export, embodiment-defined cameras and native Rhizome motor and camera connections.
+
 For the Element RAPTOR_30 robot, Inicio-generated crop rows and terrain, and
 four-camera MuJoCo driving captures, see [agricultural simulation](docs/agriculture.md).
 For native waypoint control, neural RGB/depth perception, plant tracking and provisional weeding/arm commands,

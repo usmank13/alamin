@@ -210,3 +210,100 @@ def test_large_camera_frames_have_independent_compression_chunks(tmp_path):
         assert f['camera/rgb'].chunks[0]==1
     np.testing.assert_array_equal(load_stream(path,'camera',1,2)['rgb'][0],255-frame)
     assert inspect(path)['camera']['samples']==2
+
+
+def test_parallel_export_shares_custom_rig_and_physical_robot(bundle, tmp_path):
+    pytest.importorskip('pxr.Usd')
+    from pxr import Usd, UsdPhysics, UsdGeom
+    from sim_harness.camera_rig import CameraSpec, CameraRig
+    from sim_harness.runtime import open_runtime
+    source, _ = bundle
+    scene = tmp_path/'parallel'
+    cameras = CameraRig((
+        CameraSpec('mast', 81, 51, 70, 65, 35, 22, parent='chassis', modalities=('depth',)),
+        CameraSpec('yard', 120, 64, 90, 90, 59.5, 31.5, position=(0,0,2), modalities=('rgb',)),
+    ))
+    compile_bundle(source, scene, engine='both', rig=cameras)
+    isaac = json.loads((scene/'isaac.json').read_text())
+    muj = json.loads((scene/'mujoco.json').read_text())
+    assert isaac['rig'] == muj['rig'] and isaac['palette'] == muj['palette']
+    assert isaac['palette']['4'] == ['occlusion', [255,255,255]]
+    stage = Usd.Stage.Open(str(scene/isaac['stage']))
+    assert UsdGeom.GetStageMetersPerUnit(stage) == 1
+    assert len([p for p in stage.Traverse() if p.IsA(UsdGeom.Camera)]) == 2
+    assert len([p for p in stage.Traverse() if p.IsA(UsdPhysics.RevoluteJoint)]) == 4
+    assert UsdPhysics.ArticulationRootAPI.Get(stage,isaac['articulation'])
+    with open_runtime(scene/'mujoco.json') as (runtime, _, _):
+        frames = runtime.capture()
+        assert frames['mast'].depth_m.shape == (51,81)
+        assert frames['yard'].rgb.shape == (64,120,3)
+        assert frames['mast'].rgb is None
+
+
+def test_invalid_isaac_rig_leaves_output_retriable(bundle,tmp_path):
+    pytest.importorskip('pxr.Usd')
+    from sim_harness.camera_rig import CameraRig, CameraSpec
+    source, _ = bundle
+    scene = tmp_path/'retry'
+    rig = CameraRig((CameraSpec('bad',8,8,5,5,4,4,parent='unknown'),))
+    with pytest.raises(ValueError,match='mount'):
+        compile_bundle(source,scene,engine='isaac',rig=rig)
+    assert not scene.exists()
+
+
+def test_vehicle_registry_selects_factory_for_both_exports(bundle, tmp_path, monkeypatch):
+    from scene_pipeline import embodiments
+    pytest.importorskip('pxr.Usd')
+    root, record = bundle
+    class Plugin:
+        name = 'test_vehicle'
+
+        def load(self):
+            def build(bundle, source):
+                spec, profile = build_robot(bundle, source)
+                profile['test_source'] = 'registered plugin'
+                return spec, profile
+            return build
+
+    monkeypatch.setattr(embodiments, 'entry_points', lambda group: [Plugin()])
+    scene = tmp_path/'custom'
+    compile_bundle(root, scene, simulation={'embodiment':'test_vehicle'}, engine='both')
+    for filename in ('isaac.json','mujoco.json','robot_profile.json','generation.json'):
+        assert json.loads((scene/filename).read_text())['embodiment'] == 'test_vehicle'
+    assert json.loads((scene/'robot_profile.json').read_text())['test_source'] == 'registered plugin'
+    with pytest.raises(PipelineError, match='unregistered'):
+        compile_bundle(root,tmp_path/'missing',simulation={'embodiment':'test_vehicle'},embodiment='unregistered')
+    assert not (tmp_path/'missing').exists()
+
+
+def test_gen3_registry_on_terrain_without_embedded_vehicle(bundle, tmp_path, monkeypatch):
+    from scene_pipeline.agriculture import validate
+    pytest.importorskip('pxr.Usd')
+    pytest.importorskip('dataclasses_json')
+    from scene_pipeline.rhizome_gen3 import __file__ as builder
+    from pxr import Usd, UsdPhysics
+
+    checkout = Path(os.environ.get('RHIZOME_ROOT', Path(builder).resolve().parents[3]/'rhizome'))
+    if not (checkout/'src/robot_description/viz/meshes/gen-3.0/body.bin').is_file():
+        pytest.skip('Requires a Rhizome checkout with Gen 3 mesh assets')
+    monkeypatch.setenv('RHIZOME_ROOT', str(checkout))
+    source, record = bundle
+    del record['robot']
+    write_json(source/'bundle.json',record)
+    scene = tmp_path/'gen3'
+    compile_bundle(source,scene,engine='both')
+    assert validate(scene)['passed']
+    config = json.loads((scene/'isaac.json').read_text())
+    assert config['embodiment'] == 'element_gen3'
+    assert len(config['joints']) == 14
+    assert len(config['rig']['cameras']) == 6
+    stage = Usd.Stage.Open(str(scene/config['stage']))
+    hinge = UsdPhysics.RevoluteJoint.Get(stage,config['joint_paths']['element/front_left'])
+    assert str(hinge.GetBody0Rel().GetTargets()[0]) == config['parents']['rocker_left']
+    group = UsdPhysics.CollisionGroup.Get(stage,'/World/Robot/filters/mask_2_1')
+    assert group.GetPath() in group.GetFilteredGroupsRel().GetTargets()
+    # Each arm has a tube and a flathead, both in the payload collision group.
+    assert len(group.GetCollidersCollectionAPI().GetIncludesRel().GetTargets()) == 8
+    arms = json.loads((scene/'robot_profile.json').read_text())['arms']
+    assert np.allclose([a['position_chassis_m'][1] for a in arms],[.5461,.1397,-.1397,-.5461])
+    assert all(len(a['blade_edge_pitch_frame_m']) == 4 for a in arms)

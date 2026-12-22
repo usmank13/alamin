@@ -1,0 +1,19 @@
+id: site-c2-mujoco
+family: site
+tier: 2
+backend: mujoco
+embodiment: site_rover
+status: v1
+description: >
+  Look round, then go back (offroad suite C2). The rover is told to get to know the site and that the operator will call. After five simulated minutes the operator names a station to go to, then a second one; both stand behind container screens. Scored on arriving at each and on route length against the shortest route.
+sim:
+  entry: agent_evals.tasks.site:SiteRover
+  ready_s: 60
+  params:
+    task: C2
+seeds: {dev: [1, 2, 3], heldout: [101, 102, 103], practice: [201, 202, 203]}
+limits: {sim_time_s: 840, tool_calls: 200, wall_s: 3600, max_turns: 240}
+node:
+  embodiment: machine
+measures:
+  "Recall path over shortest (1 is direct)": primary
