@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 from .camera_backends import IsaacCameraAdapter, MujocoCameraAdapter
-from .camera_rig import CameraRig
+from .manifest import RuntimeManifest
 
 
 class Timing:
@@ -104,26 +104,23 @@ def shift_bodies(stage, paths, offset):
 @contextmanager
 def open_runtime(manifest, *, motors=False, joint_limits=None, imu=None, duration_s=None):
     """Open a scene in the active engine. Start SimulationApp first for Isaac."""
-    from scene_pipeline.external_motors import IsaacJoints, MujocoJoints
-    path = Path(manifest)
-    config = json.loads(path.read_text())
-    if config['schema_version'] != 1:
-        raise ValueError('Unsupported simulation manifest')
-    rig = CameraRig.from_dict(config['rig'])
-    stage = (path.parent / config['stage']).resolve()
-    if not stage.is_file():
-        raise FileNotFoundError(stage)
+    from .joints import IsaacJoints, MujocoJoints
+
+    scene = RuntimeManifest.load(manifest)
+    config, rig, stage = scene.config, scene.rig, scene.stage
     joints = None
     sensor = None
     backend = config.get("physics_backend", "physx")
-    if backend not in ("physx", "newton") or ("physics_backend" in config and config["engine"] != "isaac"):
-        raise ValueError(f"Invalid physics backend {backend!r} for {config['engine']}")
+    if motors and config["engine"] == "isaac" and not config.get("articulation"):
+        raise ValueError("Isaac motor control requires an articulation path")
     with ExitStack() as resources:
         if config['engine'] == 'mujoco':
             from .scene import load_scene
             model, data = load_scene(stage)
-            from scene_pipeline.rhizome_hardware import set_mujoco_limits
-            set_mujoco_limits(model,joint_limits or {})
+            scene.check_step(float(model.opt.timestep))
+            if joint_limits:
+                from scene_pipeline.rhizome_hardware import set_mujoco_limits
+                set_mujoco_limits(model, joint_limits)
             runtime = MujocoCameraAdapter(model, data, rig, class_ids=config.get('class_ids'),
                                           camera_names=config.get('camera_names'))
             if motors:
@@ -187,11 +184,16 @@ def open_runtime(manifest, *, motors=False, joint_limits=None, imu=None, duratio
         yield runtime, joints, dt
 
 
-def run(args):
-    from scene_pipeline.external_motors import MotorBinding
-    from scene_pipeline.rhizome_hardware import RhizomeMotorAdapter
-    config = json.loads(args.manifest.read_text())
+def run(args, scene=None):
+    scene = scene or RuntimeManifest.load(args.manifest)
+    config = scene.config
+    adapter = getattr(args, "adapter", None)
+    if adapter and args.bridge:
+        raise ValueError("Choose one controller, --adapter or --bridge")
     bridge = json.loads(args.bridge.read_text()) if args.bridge else {}
+    if bridge.get("motors"):
+        from scene_pipeline.external_motors import MotorBinding
+        from scene_pipeline.rhizome_hardware import RhizomeMotorAdapter
     setpoints = bridge.get('setpoint_profile')
     if setpoints and (config['engine'] != 'isaac' or bridge.get('motors')):
         raise ValueError('Isaac setpoints require exclusive control of the articulation')
@@ -203,7 +205,7 @@ def run(args):
             raise ValueError(f'Duplicate motor binding {key} on device {item["device"]}')
         group[key] = MotorBinding(**item['binding'])
     with ExitStack() as resources:
-        runtime, joints, dt = resources.enter_context(open_runtime(args.manifest, motors=bool(bindings or setpoints),
+        runtime, joints, dt = resources.enter_context(open_runtime(scene, motors=bool(adapter or bindings or setpoints),
                                                                 joint_limits=bridge.get('joint_limits_rad'), imu=bridge.get('imu'), duration_s=args.seconds))
         if config['engine'] == 'isaac' and (config.get('render') or {}).get('settings'):
             # Again now the stage is open: opening one resets some render settings.
@@ -224,6 +226,16 @@ def run(args):
             (args.bridge.parent / "physics-runtime.json").write_text(json.dumps(info, indent=2))
         rig = runtime.rig
         ports = None
+        on_frames = None
+        if adapter:
+            from .adapters import ControllerFactory, load_factory
+            factory: ControllerFactory = load_factory(adapter)
+            options = json.loads(args.adapter_config.read_text()) if args.adapter_config else {}
+            if not isinstance(options, dict):
+                raise ValueError("Adapter configuration must be a JSON object")
+            ports = factory(joints, rig, options)
+            resources.callback(ports.close)
+            on_frames = getattr(ports, "on_frames", None)
         if bindings:
             args.socket_dir.mkdir(parents=True,exist_ok=True)
             if config['engine'] == 'isaac' and bridge.get('motor_io_python'):
@@ -339,7 +351,7 @@ def run(args):
         ticks = math.ceil(args.seconds/dt)
         for tick in range(ticks+1):
             timing.lap('loop')
-            if (archive or writers) and tick == round(next_capture/(dt*args.fps)):
+            if (archive or writers or on_frames or snapshots) and tick == round(next_capture/(dt*args.fps)):
                 # Live native nodes timestamp transforms and detections on the host clock.
                 # Share one acquisition time across synchronized hardware streams.
                 capture_ns = time.time_ns() if writers else None
@@ -353,6 +365,8 @@ def run(args):
                     oracle.capture(capture_ns, joints.articulation.get_world_pose(), judge.events)
                 if archive:
                     archive.write_frames(frames)
+                if on_frames:
+                    on_frames(frames)
                 timing.lap('camera_frames')
                 for name, writer in writers.items():
                     f, prepare = frames[name], prepare_stream[name]
@@ -381,7 +395,7 @@ def run(args):
                 timing.lap('camera_shm_push')
             if tick == ticks:
                 break
-            if ports:
+            if ports is not None:
                 ports.before_step()
             timing.lap('setpoints')
             runtime.step()
@@ -414,14 +428,28 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('manifest',type=Path)
-    parser.add_argument('--seconds',type=float,default=1.)
+    parser.add_argument('--seconds', type=float, help='Run duration in seconds (default 1)')
     parser.add_argument('--fps',type=int,default=15)
     parser.add_argument('--archive',type=Path)
-    parser.add_argument('--bridge',type=Path,help='Rhizome motor bindings and named SHM camera endpoints')
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument('--compare', type=Path, metavar='TRACE', help='Replay a joint trace and check its position error')
+    control.add_argument('--adapter', metavar='MODULE:FACTORY', help='Bind a controller to JointIO and the camera rig')
+    parser.add_argument('--adapter-config', type=Path, help='JSON options passed to the controller factory')
+    control.add_argument('--bridge',type=Path,help='Rhizome motor bindings and named SHM camera endpoints')
     parser.add_argument('--socket-dir',type=Path,default=Path('/tmp'))
     parser.add_argument('--realtime',action='store_true')
     args = parser.parse_args()
-    manifest = json.loads(args.manifest.read_text())
+    if args.compare and (args.archive or args.realtime or args.seconds is not None):
+        parser.error('--compare runs offline for the trace duration without capture')
+    if args.seconds is None:
+        args.seconds = 1.0
+    if args.adapter_config and not args.adapter:
+        parser.error('--adapter-config requires --adapter')
+    try:
+        scene = RuntimeManifest.load(args.manifest)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    manifest = scene.config
     # A manifest may set its own capture rate (frames per simulated second).
     args.fps = int(manifest.get('capture_fps', args.fps))
     if not math.isfinite(args.seconds) or args.seconds <= 0 or args.fps < 1:
@@ -440,12 +468,21 @@ def main():
             for key, value in render['settings'].items():
                 carb.settings.get_settings().set(key, value)
     try:
-        result = run(args)
-        print(json.dumps(result),flush=True)
-    except Exception:
-        # Kit's default close may terminate the interpreter even during unwinding.
-        import traceback
-        traceback.print_exc()
+        if args.compare:
+            from .response import compare_file
+            result = compare_file(scene, args.compare)
+        else:
+            result = run(args, scene)
+        print(json.dumps(result, allow_nan=False), flush=True)
+        if result.get("passed") is False:
+            raise SystemExit(1)
+    except (Exception, SystemExit):
+        if app:
+            # Fast shutdown can exit from app.close before Python propagates the failure.
+            import omni.kit.app
+            import traceback
+            traceback.print_exc()
+            omni.kit.app.get_app().post_quit(1)
         raise
     finally:
         if app:

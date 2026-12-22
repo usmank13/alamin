@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "engine": "isaac",
+  "render": {"app": {"fast_shutdown": true}},
+  "articulation": "/Rotor",
+  "stage": "scene.usda",
+  "timestep_s": 0.001,
+  "rig": {
+    "cameras": [
+      {
+        "name": "top", "width": 128, "height": 128,
+        "fx": 128, "fy": 128, "cx": 63.5, "cy": 63.5,
+        "position": [0, 0, 1], "quaternion_wxyz": [0, 1, 0, 0]
+      }
+    ]
+  }
+}
